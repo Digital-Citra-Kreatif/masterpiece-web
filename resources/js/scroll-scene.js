@@ -533,13 +533,16 @@ async function init(root) {
   const showPanel = (key) => {
     fillPanel(key);
     place.panel.hidden = false;
-    if (figure) {
-      const { image, title } = spots[key];
-      figure.hidden = !image;
-      // Muat gambar dulu
-      if (image) Object.assign(figure.querySelector('img'), { fetchPriority: 'high', src: image, alt: title });
-    }
+    if (figure) figure.hidden = !spots[key].image;
     place.title.focus({ preventScroll: true });
+  };
+  // Decode sebelum tampil
+  const prepareFigure = (key) => {
+    const { image, title } = spots[key];
+    if (!figure || !image) return;
+    const img = figure.querySelector('img');
+    Object.assign(img, { fetchPriority: 'high', src: image, alt: title });
+    img.decode().catch(() => {});
   };
 
   // Video ke frame
@@ -572,6 +575,7 @@ async function init(root) {
     placeY = window.scrollY;
     place.panel.hidden = true;
     if (figure) figure.hidden = true;
+    prepareFigure(key);
     flying();
     root.classList.remove('is-returning');
     root.classList.add('is-place');
