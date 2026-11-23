@@ -280,7 +280,7 @@ async function init(root) {
     const t = fw - Math.floor(fw);
     const near = Math.round(fw) % N;
     const whole = t < 0.01 || t > 0.99;
-    const detail = cam && whole && set.detail?.get(near);
+    const detail = cam && whole && !gliding && set.detail?.get(near);
     const index = detail || set.frames[near] ? near : set.nearestIndex(near);
     const img = detail || set.frames[index];
     if (!img) return false;
@@ -302,6 +302,15 @@ async function init(root) {
       return true;
     }
     ctx.drawImage(img, ox, oy, dw, dh);
+    // Campur frame berikut
+    const base = Math.floor(fw) % N;
+    const next = set.frames[(base + 1) % N];
+    if (gliding && !whole && index === near && set.frames[base] && next) {
+      if (near !== base) ctx.drawImage(set.frames[base], ox, oy, dw, dh);
+      ctx.globalAlpha = t;
+      ctx.drawImage(next, ox, oy, dw, dh);
+      ctx.globalAlpha = 1;
+    }
     return true;
   }
 
@@ -347,6 +356,7 @@ async function init(root) {
   let placeKey = null; // Hotspot terbuka
   let placeY = 0; // Scroll saat dibuka
   let cam = null; // Kamera aktif
+  let gliding = false; // Sedang terbang
   let run = 0; // ID gerakan
   let flyTimer = 0;
 
@@ -407,6 +417,7 @@ async function init(root) {
     const ms = clamp(1300 + Math.abs(d) * 16, 1300, 2600);
     let lastA = null;
     let lastB = null;
+    gliding = true;
     const done = tween(id, ms, (t) => {
       const e = ease(t);
       override = f0 + d * e; // Sudut dari hotspot
@@ -423,6 +434,7 @@ async function init(root) {
       else ls = lerp(l0, l1, e);
       cam = clampCam([lerp(start[0], end[0], pan), lerp(start[1], end[1], pan), W / Math.exp(Math.max(0, ls))]);
       drawn = NaN; // Paksa redraw
+      if (t >= 1) gliding = false; // Frame akhir tajam
       showFrame(override);
     });
     return { done, ms };
