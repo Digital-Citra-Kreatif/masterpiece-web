@@ -115,6 +115,7 @@ const SMOOTH_MS = 180;
 
 async function init(root) {
   const stage = root.querySelector('.scene__stage');
+  const fadeOnly = root.dataset.transition === 'fade'; // Tanpa gerak kamera
   const introEnd = root.querySelector('[data-intro-end]');
   const video = root.querySelector('.scene__video');
   const canvas = root.querySelector('.scene__canvas');
@@ -237,7 +238,7 @@ async function init(root) {
     oy = (H - m.height * scale) / 2;
     measureAvoid();
     drawn = NaN;
-    if (placeKey) applyCam(spotCam(placeKey));
+    if (placeKey && !fadeOnly) applyCam(spotCam(placeKey));
     requestTick();
   };
 
@@ -353,7 +354,6 @@ async function init(root) {
 
   // Menuju lokasi
   const ZOOM = 2.2; // Jarak zoom
-  const fadeOnly = root.dataset.transition === 'fade'; // Tanpa gerak kamera
   let placeKey = null; // Hotspot terbuka
   let placeY = 0; // Scroll saat dibuka
   let cam = null; // Kamera aktif
