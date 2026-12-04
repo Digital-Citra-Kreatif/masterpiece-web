@@ -395,6 +395,11 @@
   will-change: transform;
 }
 
+/* Label di atas pin lain */
+.spot:is(:hover, :focus-visible, .is-active) {
+  z-index: 2;
+}
+
 /* Area sentuh */
 .spot::before {
   content: '';
