@@ -62,6 +62,7 @@
           :tracks="$cl['scene']['tracks'] ?? null"
           :marker="$marker"
           panel="zoom"
+          transition="fade"
         />
       @else
         <x-project.points :section="$cl" :id="$sectionId('cluster')" />
