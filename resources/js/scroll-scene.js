@@ -353,6 +353,7 @@ async function init(root) {
 
   // Menuju lokasi
   const ZOOM = 2.2; // Jarak zoom
+  const fadeOnly = root.dataset.transition === 'fade'; // Tanpa gerak kamera
   let placeKey = null; // Hotspot terbuka
   let placeY = 0; // Scroll saat dibuka
   let cam = null; // Kamera aktif
@@ -579,6 +580,12 @@ async function init(root) {
     flying();
     root.classList.remove('is-returning');
     root.classList.add('is-place');
+    // Mode pudar saja
+    if (fadeOnly) {
+      showPanel(key);
+      if ((await zoomReady) && id === run) showZoom(key, id);
+      return;
+    }
     const toFrame = spots[key].frame ?? shownIndex;
     const { done, ms } = travel(id, { fromKey: from, toKey: key, toFrame });
     const panelAt = setTimeout(() => id === run && showPanel(key), ms * 0.75);
@@ -599,6 +606,10 @@ async function init(root) {
     flying();
     if (root.contains(document.activeElement) || document.activeElement === document.body) {
       root.querySelector(`[data-spot-open="${key}"]`)?.focus({ preventScroll: true });
+    }
+    if (fadeOnly) {
+      root.classList.remove('is-place');
+      return;
     }
     // Kembali ke sudut
     root.classList.add('is-returning');

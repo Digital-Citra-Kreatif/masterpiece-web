@@ -31,6 +31,7 @@
   data-scene
   @if ($tracks) data-tracks="{{ json_encode($tracks) }}" @endif
   @if ($zoom) data-panel="zoom" @endif
+  @if ($masterplan) data-transition="fade" @endif
   @if ($still)
     data-still="{{ $still['src'] }}"
     data-sweep="{{ $still['sweep'] ?? 12 }}"
