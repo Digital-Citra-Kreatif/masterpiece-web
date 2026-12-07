@@ -168,7 +168,9 @@ test('a type page without a project shows its title, specs, floor plans, gallery
         ->assertSeeInOrder(['<dl class="tps__facts">', '<dt>LT</dt>', '140 m²', '<dt>LB</dt>', '240 m²'], false)
         // Tanpa tabel info
         ->assertDontSee('tps__specs', false)
-        ->assertSee('<section class="tpd" aria-label="Denah" data-view-cursor>', false)
+        // Denah di samping gambar
+        ->assertSeeInOrder(['tps--still', 'data-view-cursor', 'tps__stage--image', 'tps__plans'], false)
+        ->assertDontSee('<section class="tpd"', false)
         ->assertSee('data-view-target', false)
         ->assertSee('Denah Lantai 1')
         ->assertSee('Tipe 6: Galeri')
@@ -239,13 +241,14 @@ test('a type page without businesses has no suitable list', function () {
     $this->get('/-/tipe/tipe-6')->assertOk()->assertDontSee('tps__uses', false);
 });
 
-test('a type page shows its building specs and note in their own section before the floor plans', function () {
+test('a type page shows its building specs and note in their own section after the type detail', function () {
     $type = EntryTranslation::query()->where('slug', 'tipe-6')->firstOrFail();
     $type->update(['data' => [...$type->data, 'building_specs' => [['label' => 'Pondasi', 'value' => 'Mini pile'], ['label' => 'Listrik', 'value' => '3500 VA']], 'building_specs_note' => '*Spesifikasi dapat berubah.']]);
 
     $this->get('/-/tipe/tipe-6')
         ->assertOk()
-        ->assertSeeInOrder(['<section class="tpb" aria-labelledby="build-title">', '>Spesifikasi bangunan</h2>', '<dt>Pondasi</dt>', '<dd>Mini pile</dd>', '<dt>Listrik</dt>', '<dd>3500 VA</dd>', '<p class="tpb__note">*Spesifikasi dapat berubah.</p>', '<section class="tpd"'], false);
+        ->assertSeeInOrder(['<section class="tpb" aria-labelledby="build-title">', '>Spesifikasi bangunan</h2>', '<dt>Pondasi</dt>', '<dd>Mini pile</dd>', '<dt>Listrik</dt>', '<dd>3500 VA</dd>', '<p class="tpb__note">*Spesifikasi dapat berubah.</p>'], false)
+        ->assertSeeInOrder(['tps__plans', '<section class="tpb"'], false);
 });
 
 test('the building specs heading comes from the CMS, or Spesifikasi bangunan without one', function () {
@@ -261,17 +264,14 @@ test('a type page without building specs has no specs section', function () {
     $this->get('/-/tipe/tipe-6')->assertOk()->assertDontSee('class="tpb"', false);
 });
 
-test('a type page slides its floor plans when it has more than one', function () {
+test('a type page lists every floor plan beside its image when it has more than one', function () {
     $type = EntryTranslation::query()->where('slug', 'tipe-6')->firstOrFail();
     expect(count($type->data['floor_plans']))->toBeGreaterThan(1);
 
     $this->get('/-/tipe/tipe-6')
         ->assertOk()
-        ->assertSee('class="tpd__frame swiper"', false)
-        ->assertSee('data-plans-swiper', false)
-        ->assertSee('<li class="swiper-slide">', false)
-        ->assertSee('data-plans-prev aria-label="Denah sebelumnya"', false)
-        ->assertSee('data-plans-next aria-label="Denah berikutnya"', false);
+        ->assertSee('class="tps__plan-list tps__plan-list--many"', false)
+        ->assertDontSee('data-plans-swiper', false);
 });
 
 test('a type page with one floor plan shows it without a slider', function () {
@@ -280,9 +280,9 @@ test('a type page with one floor plan shows it without a slider', function () {
 
     $this->get('/-/tipe/tipe-6')
         ->assertOk()
-        ->assertSee('class="tpd__frame"', false)
-        ->assertDontSee('data-plans-swiper', false)
-        ->assertDontSee('data-plans-prev', false);
+        ->assertSee('class="tps__plan-list"', false)
+        ->assertDontSee('tps__plan-list--many', false)
+        ->assertDontSee('data-plans-swiper', false);
 });
 
 test('a type page no longer shows an old rich text intro', function () {

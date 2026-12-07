@@ -179,6 +179,11 @@ article.card {
   background: var(--paper-2);
 }
 
+/* Isi penuh kotak */
+.types--project .card__img img {
+  object-fit: cover;
+}
+
 .types--project .card__open {
   display: none;
 }
@@ -225,15 +230,23 @@ article.card {
   font-size: 14px;
 }
 
+/* Dua kolom rapi */
 .types--project .card__specs {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   justify-content: stretch;
+  gap: 8px 20px;
   padding-top: 14px;
 }
 
 .types--project .card__specs div {
   display: flex;
   gap: 4px;
+  min-width: 0;
+}
+
+.types--project .card__specs dt {
+  flex: none;
+  white-space: nowrap;
 }
 
 .types--project .card__specs dt {

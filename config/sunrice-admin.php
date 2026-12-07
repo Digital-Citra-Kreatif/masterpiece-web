@@ -80,7 +80,8 @@ return [
 
         // The largest upload in kilobytes (PHP's upload_max_filesize and
         // post_max_size cap it too).
-        'max_upload_kb' => 20480,
+        // Muat ZIP 360°
+        'max_upload_kb' => (int) env('MEDIA_MAX_UPLOAD_KB', 204800),
 
         // File types that may be uploaded. Scripts, executables and HTML are
         // always refused, whatever this list says.

@@ -173,16 +173,6 @@ async function init(root) {
   if (root.dataset.tracks) Object.assign(m.hotspots, JSON.parse(root.dataset.tracks));
   if (!set.still) placePoints(m, spots);
 
-  // Rotasi gambar diam
-  const sweep = ((Number(root.dataset.sweep) || 0) * Math.PI) / 180;
-  const turn = (fw) => {
-    const a = sweep * Math.sin((2 * Math.PI * fw) / N);
-    const c = Math.abs(Math.cos(a));
-    const sn = Math.abs(Math.sin(a));
-    const dw = m.width * scale;
-    const dh = m.height * scale;
-    return { a, s: Math.max(1, (W * c + H * sn) / dw, (W * sn + H * c) / dh) };
-  };
   const stillPoints = {};
   if (set.still) {
     for (const spot of Object.values(spots)) {
@@ -295,11 +285,8 @@ async function init(root) {
     const dw = m.width * scale;
     const dh = m.height * scale;
     if (set.still) {
-      const { a, s } = turn(fw);
-      ctx.translate(ox + dw / 2, oy + dh / 2);
-      ctx.rotate(a);
-      ctx.scale(s, s);
-      ctx.drawImage(set.still, -dw / 2, -dh / 2, dw, dh);
+      // Gambar diam tanpa gerak
+      ctx.drawImage(set.still, ox, oy, dw, dh);
       return true;
     }
     ctx.drawImage(img, ox, oy, dw, dh);
@@ -318,12 +305,7 @@ async function init(root) {
   // Titik terlacak
   const trackAt = (track, fw) => {
     if (set.still) {
-      const p = stillPoints[track];
-      if (!p) return null;
-      const { a, s } = turn(fw);
-      const dx = p[0] - m.width / 2;
-      const dy = p[1] - m.height / 2;
-      return [m.width / 2 + s * (dx * Math.cos(a) - dy * Math.sin(a)), m.height / 2 + s * (dx * Math.sin(a) + dy * Math.cos(a))];
+      return stillPoints[track] ?? null;
     }
     const pts = m.hotspots[track];
     if (!pts) return null;

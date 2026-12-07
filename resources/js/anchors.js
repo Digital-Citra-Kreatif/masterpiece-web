@@ -2,6 +2,8 @@
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Titik jangkar dalam section
+const anchorOf = (el) => el?.querySelector(':scope > [data-anchor]') ?? el;
 
 document.addEventListener('click', (event) => {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -13,17 +15,18 @@ document.addEventListener('click', (event) => {
   if (url.origin !== location.origin || url.pathname !== location.pathname || url.hash.length < 2) return;
   const target = document.getElementById(decodeURIComponent(url.hash.slice(1)));
   if (!target) return;
+  const goal = anchorOf(target);
 
   event.preventDefault();
   history.pushState(null, '', url.hash);
-  window.scrollTo({ top: target.getBoundingClientRect().top + scrollY, behavior: reduced ? 'auto' : 'smooth' });
+  window.scrollTo({ top: goal.getBoundingClientRect().top + scrollY, behavior: reduced ? 'auto' : 'smooth' });
   // Fokus ikut pindah
   if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
   target.focus({ preventScroll: true });
 });
 
 // Jangkar halaman lain
-const landing = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+const landing = anchorOf(location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null);
 if (landing) {
   let held = true;
   // Posisi tanpa transform

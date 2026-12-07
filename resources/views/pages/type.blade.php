@@ -18,6 +18,8 @@
   $tabPlans = collect($parts)->map(fn (array $part): ?string => $part['plan'] ?? null)->filter();
   // Kursor dari Globals
   $hasCursor = $site['cardCursor']['type'] !== 'default';
+  // Gambar tanpa 360°
+  $still = $parts === [] && $t['image'];
 @endphp
 
 <x-layouts.base
@@ -63,12 +65,12 @@
     {{-- 360° tipe --}}
     {{-- Section 360° --}}
     <section
-      @class(['tps', 'tps--spin' => $parts !== []])
+      @class(['tps', 'tps--spin' => $parts !== [] || $still, 'tps--still' => $still])
       aria-label="Detail {{ $t['name'] }}"
-      @if ($hasCursor && $parts !== [] && ($t['denah'] !== [] || $tabPlans->isNotEmpty())) data-view-cursor @endif
+      @if ($hasCursor && ($parts !== [] || $still) && ($t['denah'] !== [] || $tabPlans->isNotEmpty())) data-view-cursor @endif
       @if ($parts !== []) data-spin="drag" data-tabs="{{ json_encode(collect($parts)->map(fn (array $part): array => Arr::only($part, ['name', 'text', 'frames', 'width', 'height', 'frame', 'zoom', 'x', 'y']))) }}" @endif
     >
-      <div @class(['wrap', 'tps__grid', 'tps__grid--solo' => $parts === []])>
+      <div @class(['wrap', 'tps__grid', 'tps__grid--solo' => $parts === [] && ! $still])>
         @if ($parts !== [])
           {{-- Viewer 360° --}}
           @php($first = $parts[0])
@@ -164,19 +166,54 @@
           {{-- Gambar tipe --}}
           <div class="tps__view">
             <div class="tps__stage tps__stage--image">
-              <img src="{{ asset($t['image']) }}" alt="{{ $t['name'] }}" loading="lazy" decoding="async" />
+              <img src="{{ asset($t['image']) }}" alt="{{ $t['name'] }}" decoding="async" />
             </div>
+          </div>
+
+          {{-- Info samping --}}
+          <div class="tps__info">
+            @if ($t['denah'] !== [])
+              <div class="tps__plans">
+                <ul @class(['tps__plan-list', 'tps__plan-list--many' => count($t['denah']) > 1])>
+                  @foreach ($t['denah'] as $d)
+                    <li>
+                      <button class="tps__plan" type="button" data-open="gallery" data-payload="{{ $denahPayload($loop->index) }}" aria-label="Perbesar denah {{ $d['label'] }}" data-view-target>
+                        <img src="{{ asset($d['image']) }}" alt="Denah {{ $d['label'] }}" loading="lazy" decoding="async" />
+                      </button>
+                      @if (count($t['denah']) > 1 && $d['label'])
+                        <span class="tps__plan-label">{{ $d['label'] }}</span>
+                      @endif
+                    </li>
+                  @endforeach
+                </ul>
+              </div>
+            @endif
+
+            @if ($t['label'] || $t['dimensions'])
+              <div class="tps__meta">
+                @if ($t['label'])
+                  <p class="eyebrow tps__label">{{ $t['label'] }}</p>
+                @endif
+                @if ($t['dimensions'])
+                  <p class="display tps__size">{{ $t['dimensions'] }}</p>
+                @endif
+              </div>
+            @endif
+
+            @if ($hasSide)
+              <x-type-side :facts="$t['facts']" :gallery="$sideGallery" :vr="$vrUrl" />
+            @endif
           </div>
         @endif
       </div>
-      @if ($parts !== [] && ($t['denah'] !== [] || $tabPlans->isNotEmpty()))
+      @if (($parts !== [] || $still) && ($t['denah'] !== [] || $tabPlans->isNotEmpty()))
         <x-view-cursor />
       @endif
     </section>
     @endif
 
     {{-- Label tanpa 360° --}}
-    @if ($parts === [] && ($t['label'] || $t['dimensions'] || $hasSide))
+    @if ($parts === [] && ! $still && ($t['label'] || $t['dimensions'] || $hasSide))
       {{-- Keterangan tipe --}}
       <section class="tps tps--about" aria-label="Keterangan {{ $t['name'] }}">
         <div class="wrap">
@@ -239,7 +276,7 @@
       </section>
     @endif
 
-    @if ($t['denah'] !== [] && $parts === [])
+    @if ($t['denah'] !== [] && $parts === [] && ! $still)
       {{-- Denah tanpa 360° --}}
       @php($slidePlans = count($t['denah']) > 1)
       <section class="tpd" aria-label="Denah" {{ $hasCursor ? 'data-view-cursor' : '' }}>

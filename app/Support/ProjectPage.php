@@ -253,9 +253,9 @@ final class ProjectPage
         return [
             'css' => $css,
             'logo' => self::image($style['logo'] ?? null, 'medium'),
-            // Favicon dari logo
-            'favicon' => ($style['logo'] ?? null) instanceof Media && $style['logo']->isImage()
-                ? ['href' => $style['logo']->url(), 'type' => $style['logo']->mime_type]
+            // Favicon, cadangan logo
+            'favicon' => ($icon = collect([$style['favicon'] ?? null, $style['logo'] ?? null])->first(fn (mixed $media): bool => $media instanceof Media && $media->isImage()))
+                ? ['href' => $icon->url(), 'type' => $icon->mime_type]
                 : null,
             'marker' => match (true) {
                 $markerImage instanceof Media => ['shape' => null, 'image' => $markerImage->url('thumbnail')],
@@ -342,6 +342,8 @@ final class ProjectPage
             })
             ->all();
 
+        $points = self::renumber($points);
+
         // Orbit dengan titik
         $hotspots = self::hotspots($points, 'masterplan');
         $scene = $points === [] ? null : self::frames([...Content::sampleArea(), 'hotspots' => $hotspots], $section['image'] ?? null, $project, 'masterplan');
@@ -401,6 +403,7 @@ final class ProjectPage
             })
             ->all();
 
+        $points = self::renumber($points);
         $hotspots = self::hotspots($points, 'cluster');
         $scene = $points === [] ? null : self::frames([...Content::sampleCluster(), 'hotspots' => $hotspots], $section['image'] ?? null, $project, 'cluster');
 
@@ -441,6 +444,27 @@ final class ProjectPage
     private static function zoomPreview(mixed $media): ?string
     {
         return $media instanceof Media && $media->isImage() ? $media->url('large') : null;
+    }
+
+    /**
+     * Nomor titik terpasang
+     *
+     * @param  list<array<string, mixed>>  $points
+     * @return list<array<string, mixed>>
+     */
+    private static function renumber(array $points): array
+    {
+        $placed = collect($points)->filter(fn (array $point): bool => $point['x'] !== null);
+        if ($placed->isEmpty()) {
+            return $points;
+        }
+        $n = 0;
+
+        return collect($points)
+            ->map(function (array $point) use (&$n): array {
+                return [...$point, 'number' => $point['x'] !== null ? sprintf('%02d', ++$n) : null];
+            })
+            ->all();
     }
 
     /**

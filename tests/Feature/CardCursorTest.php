@@ -99,7 +99,7 @@ test('an empty custom cursor falls back to the magnifier', function () {
 test('a type page floor plan uses the same magnifier cursor by default', function () {
     $this->get('/-/tipe/tipe-6')
         ->assertOk()
-        ->assertSee('<section class="tpd" aria-label="Denah" data-view-cursor>', false)
+        ->assertSeeInOrder(['tps--still', 'data-view-cursor', 'tps__plans'], false)
         ->assertSeeInOrder(['<span class="view-cursor view-cursor--icon" data-view-cursor-el aria-hidden="true">', '<svg'], false)
         ->assertDontSee('Lihat</span>', false);
 });

@@ -265,14 +265,9 @@ body.is-type .tps--spin::before {
   display: block;
   width: 100%;
   padding: 0;
-  border: 1px solid rgb(255 255 255 / 0.32);
-  background: #fff;
+  border: 0; /* Tanpa bingkai */
+  background: transparent; /* Denah transparan */
   cursor: zoom-in;
-  transition: border-color 0.2s;
-}
-
-.tps__plan:hover {
-  border-color: #fff;
 }
 
 .tps__plan:focus-visible {
@@ -359,6 +354,12 @@ body.is-type .tps--spin::before {
 
   .tps--spin .tps__info .tps__meta {
     margin-top: auto;
+  }
+  /* Viewer di tengah tinggi */
+  .tps--spin .tps__view {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
   }
 }
 
@@ -759,7 +760,8 @@ body.is-type .tps--spin::before {
   font-size: 16px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  /* Nilai panjang turun */
+  overflow-wrap: anywhere;
 }
 
 /* Baris spesifikasi */

@@ -15,6 +15,11 @@
   }
 }
 
+/* Gambar diam tanpa pin */
+.scene.scene--still {
+  --range: 0px;
+}
+
 /* Target link section */
 .scene__anchor {
   position: absolute;

@@ -11,7 +11,8 @@
     </div>
   @endif
 
-  <div class="wrap">
+  {{-- Jangkar ke judul --}}
+  <div class="wrap" @if ($top) data-anchor @endif>
     <x-sheet-header
       id="{{ $id }}-title"
       :title="$heading['title']"

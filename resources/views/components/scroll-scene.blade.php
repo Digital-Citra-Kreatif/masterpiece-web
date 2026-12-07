@@ -27,14 +27,13 @@
 @endphp
 
 <section
-  @class(['scene', 'scene--masterplan' => $masterplan, 'scene--project' => $project, "scene--{$side}" => $project])
+  @class(['scene', 'scene--masterplan' => $masterplan, 'scene--project' => $project, "scene--{$side}" => $project, 'scene--still' => $still])
   data-scene
   @if ($tracks) data-tracks="{{ json_encode($tracks) }}" @endif
   @if ($zoom) data-panel="zoom" @endif
   @if ($masterplan || $transition === 'fade') data-transition="fade" @endif
   @if ($still)
     data-still="{{ $still['src'] }}"
-    data-sweep="{{ $still['sweep'] ?? 12 }}"
   @else
     data-base="{{ $base }}"
   @endif
