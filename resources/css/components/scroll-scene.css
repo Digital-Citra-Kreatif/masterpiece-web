@@ -20,6 +20,11 @@
   --range: 0px;
 }
 
+/* Stage setinggi section */
+.scene.scene--still .scene__stage {
+  height: 100%;
+}
+
 /* Target link section */
 .scene__anchor {
   position: absolute;
