@@ -10,7 +10,7 @@ use ZipArchive;
 final class OrbitFrames
 {
     /** Lebar tiap ukuran */
-    public const SIZES = ['lg' => 1280, 'sm' => 800];
+    public const SIZES = ['lg' => 1280, 'sm' => 800, 'xl' => 1920];
 
     public const EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
@@ -99,6 +99,8 @@ final class OrbitFrames
                     throw new RuntimeException("Frame {$name} tidak bisa dibaca sebagai gambar.");
                 }
                 foreach (self::SIZES as $size => $w) {
+                    // Tanpa perbesar sumber
+                    $w = min($w, max($width, self::SIZES['lg']));
                     $h = (int) round($w * $ratio);
                     $out = imagecreatetruecolor($w, $h);
                     // Latar putih PNG

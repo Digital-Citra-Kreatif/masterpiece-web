@@ -126,7 +126,7 @@ test('processing makes both sizes in file name order with a manifest, then retra
     expect($base)->toStartWith('/storage/orbits/entry-'.$this->project->entry_id.'/masterplan/v');
     $dir = OrbitFrames::directory($base);
     $manifest = json_decode((string) file_get_contents("{$dir}/manifest.json"), true);
-    expect($manifest)->toMatchArray(['count' => 10, 'width' => 1280, 'height' => 720, 'sizes' => ['lg' => 1280, 'sm' => 800], 'pattern' => '{size}/f_{n}.jpg'])
+    expect($manifest)->toMatchArray(['count' => 10, 'width' => 1280, 'height' => 720, 'sizes' => ['lg' => 1280, 'sm' => 800, 'xl' => 1920], 'pattern' => '{size}/f_{n}.jpg'])
         ->and(getimagesize("{$dir}/lg/f_009.jpg"))->toMatchArray([1280, 720])
         ->and(getimagesize("{$dir}/sm/f_000.jpg"))->toMatchArray([800, 450])
         ->and(OrbitFrames::status($this->project->entry_id, 'masterplan'))->toBe(['state' => 'ready', 'message' => null, 'count' => 10, 'source' => null])

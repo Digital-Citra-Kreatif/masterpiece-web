@@ -39,6 +39,34 @@ function frameSet(urls, onFrame) {
   return set;
 }
 
+// Kotak isi gambar
+const boxes = new WeakMap();
+const boxOf = (img) => {
+  if (boxes.has(img)) return boxes.get(img);
+  let box = { x: 0, y: 0, w: 1, h: 1 };
+  try {
+    const w = 96;
+    const h = Math.max(1, Math.round((w * img.naturalHeight) / img.naturalWidth));
+    const c = document.createElement('canvas');
+    Object.assign(c, { width: w, height: h });
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, w, h);
+    const px = g.getImageData(0, 0, w, h).data;
+    let [x0, y0, x1, y1] = [w, h, -1, -1];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const k = (y * w + x) * 4;
+        if (px[k + 3] > 10 && px[k] + px[k + 1] + px[k + 2] > 45) {
+          x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+        }
+      }
+    }
+    if (x1 > x0 && y1 > y0) box = { x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h };
+  } catch { /* Gambar lintas domain */ }
+  boxes.set(img, box);
+  return box;
+};
+
 const nearest = (frames, i) => {
   const n = frames.length;
   for (let d = 0; d < n; d++) {
@@ -61,6 +89,7 @@ export function spin(root) {
   const plans = root.querySelector('[data-spin-plans]');
   const buttons = [...root.querySelectorAll('[data-spin-tab]')];
   const steps = [...root.querySelectorAll('[data-spin-step]')];
+  const tilts = [...root.querySelectorAll('[data-spin-tilt]')]; // Kamera atas
   const pin = root.querySelector('[data-spin-pin]'); // Isi tertahan gulir
   // Indikator dan detail
   const spot = root.querySelector('[data-spin-spot]');
@@ -98,7 +127,12 @@ export function spin(root) {
   let H = 0;
 
   const tab = () => tabs[active];
+  // Sudut dari atas
+  let lift = 0; // 0 datar, 1 atas
+  let liftId = 0;
+  const high = () => tab().high || [];
   const set = () => frameSet(tab().frames, request);
+  const highSet = () => (high().length ? frameSet(high(), request) : null);
 
   // Ukur sekali saja
   const measure = () => {
@@ -164,16 +198,49 @@ export function spin(root) {
     updateSpot(i);
     const frames = set().frames;
     const img = frames[i] || nearest(frames, i);
-    const key = `${active}:${img ? frames.indexOf(img) : -1}:${canvas.width}`;
+    // Sudut sama, kamera atas
+    const upper = lift > 0 ? highSet()?.frames : null;
+    const j = upper ? Math.round((i * upper.length) / frames.length) % upper.length : -1;
+    const top = upper ? upper[j] || nearest(upper, j) : null;
+    const t = top ? lift : 0;
+    const key = `${active}:${t.toFixed(3)}:${img ? frames.indexOf(img) : -1}:${top ? upper.indexOf(top) : -1}:${canvas.width}`;
     if (!img || key === drawn) return;
     drawn = key;
     // Penuh atau utuh
     const fit = tab().frames.length > 1 ? Math.max : Math.min;
-    const s = fit(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
-    const dw = img.naturalWidth * s;
-    const dh = img.naturalHeight * s;
+    // Posisi gambar penuh
+    const place = (pic) => {
+      const s = fit(canvas.width / pic.naturalWidth, canvas.height / pic.naturalHeight);
+      const dw = pic.naturalWidth * s;
+      const dh = pic.naturalHeight * s;
+      const b = boxOf(pic);
+      return { x: (canvas.width - dw) / 2, y: (canvas.height - dh) / 2, w: dw, h: dh, bx: b.x * dw, by: b.y * dh, bw: b.w * dw, bh: b.h * dh };
+    };
+    // Rumah menyatu antar kamera
+    const paint = (pic, own, goal, alpha) => {
+      const sx = goal.bw / own.bw;
+      const sy = goal.bh / own.bh;
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(pic, goal.x + goal.bx - own.bx * sx, goal.y + goal.by - own.by * sy, own.w * sx, own.h * sy);
+    };
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+    const a = place(img);
+    if (t <= 0) paint(img, a, a, 1);
+    else {
+      const b = place(top);
+      const mix = (p, q) => p + (q - p) * t;
+      const goal = { x: mix(a.x, b.x), y: mix(a.y, b.y), w: 0, h: 0, bx: mix(a.bx, b.bx), by: mix(a.by, b.by), bw: mix(a.bw, b.bw), bh: mix(a.bh, b.bh) };
+      // Pudar di tengah gerak
+      const f = clamp((t - 0.25) / 0.5, 0, 1);
+      const s = f * f * (3 - 2 * f);
+      if (s < 1) paint(img, a, goal, 1 - s);
+      if (s > 0) {
+        ctx.globalCompositeOperation = 'lighter';
+        paint(top, b, goal, s);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
+    ctx.globalAlpha = 1;
     if (poster) poster.hidden = true;
   }
 
@@ -294,6 +361,7 @@ export function spin(root) {
     const shown = frameIndex();
     active = index;
     offset = 0;
+    if (!high().length) lift = 0;
     // Lanjut sudut sekarang
     if (mode === 'drag' && same(before, tab())) {
       offset = shown - tab().frame;
@@ -332,29 +400,86 @@ export function spin(root) {
     const fixed = tab().frames.length < 2;
     steps.forEach((b) => { b.hidden = fixed; });
     canvas.classList.toggle('is-still', fixed);
+    // Tombol kamera
+    tilts.forEach((b) => { b.hidden = !high().length || (b.dataset.spinTilt === '1') === (lift >= 0.5); });
   };
   still();
 
+  // Pindah tinggi kamera
+  const setLift = (value) => {
+    lift = clamp(value, 0, 1);
+    still();
+    request();
+  };
+  const tilt = (to) => {
+    if (!high().length) return;
+    highSet();
+    const from = lift;
+    const target = to ? 1 : 0;
+    const id = ++liftId;
+    if (reduced || from === target) return setLift(target);
+    const t0 = performance.now();
+    const ms = 1400 * Math.abs(target - from);
+    const step = (now) => {
+      if (id !== liftId) return;
+      const k = Math.min(1, (now - t0) / ms);
+      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      setLift(from + (target - from) * e);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  tilts.forEach((b) => b.addEventListener('click', () => {
+    tilt(b.dataset.spinTilt === '1');
+    // Fokus ke pasangan
+    tilts.find((other) => !other.hidden)?.focus({ preventScroll: true });
+  }));
+  // Muat sudut atas
+  const preloadHigh = () => { highSet(); };
+
   // Drag dan tombol
   let startX = null;
+  let startY = 0;
+  let startLift = 0;
+  let axis = null; // Kunci arah geser
   let startOffset = 0;
   const perPixel = () => tab().frames.length / Math.max(W, 1);
   canvas.addEventListener('pointerdown', (e) => {
     glideId++; // Geser menghentikan animasi
     startX = e.clientX;
+    startY = e.clientY;
+    startLift = lift;
+    axis = null;
+    liftId++;
     startOffset = offset;
+    preloadHigh();
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (startX === null) return;
-    offset = startOffset - (e.clientX - startX) * perPixel();
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!axis && Math.hypot(dx, dy) > 8) axis = high().length && Math.abs(dy) > Math.abs(dx) ? 'y' : 'x';
+    // Geser vertikal naikkan kamera
+    if (axis === 'y') return setLift(startLift + dy / Math.max(H * 0.5, 1));
+    if (axis !== 'x') return;
+    offset = startOffset - dx * perPixel();
     startOffset += follow();
     request();
   });
-  const stop = () => { startX = null; };
+  const stop = () => {
+    if (startX !== null && axis === 'y') tilt(lift >= 0.5); // Mendarat ke sudut
+    startX = null;
+  };
   canvas.addEventListener('pointerup', stop);
   canvas.addEventListener('pointercancel', stop);
   canvas.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (!high().length) return;
+      e.preventDefault();
+      tilt(e.key === 'ArrowUp');
+      return;
+    }
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (!step) return;
     e.preventDefault();
@@ -473,7 +598,10 @@ export function spin(root) {
 
   new IntersectionObserver(([entry]) => {
     inView = entry.isIntersecting;
-    if (inView) request();
+    if (inView) {
+      request();
+      setTimeout(preloadHigh, 2000); // Setelah sudut datar
+    }
   }, { rootMargin: '200px 0px' }).observe(root);
   const observer = new ResizeObserver(measure);
   observer.observe(canvas);

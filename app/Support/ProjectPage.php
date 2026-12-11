@@ -269,7 +269,7 @@ final class ProjectPage
      * Hero proyek
      *
      * @param  array<string, mixed>  $hero
-     * @return array{title: string, background: string, slides: list<array{type: string, src: string, alt: string}>, align: string, video: ?array{kind: 'video'|'iframe', src: string}}
+     * @return array{title: string, background: string, slides: list<array{type: string, src: string, srcset: string, alt: string}>, align: string, video: ?array{kind: 'video'|'iframe', src: string}}
      */
     private static function hero(array $hero, string $fallbackTitle): array
     {
@@ -277,7 +277,8 @@ final class ProjectPage
             ->filter(fn (mixed $media): bool => $media instanceof Media)
             ->map(fn (Media $media): array => [
                 'type' => $media->isImage() ? 'image' : 'video',
-                'src' => $media->isImage() ? $media->url('large') : $media->url(),
+                'src' => $media->isImage() ? self::fullUrl($media) : $media->url(),
+                'srcset' => $media->isImage() ? self::srcsetOf($media) : '',
                 'alt' => $media->altIn() ?? '',
             ])
             ->values()
@@ -511,7 +512,7 @@ final class ProjectPage
      * Tab 360° bergambar
      *
      * @param  array<string, mixed>  $section
-     * @return list<array{name: string, text: string, frames: list<string>, width: int, height: int, frame: int, zoom: ?string, plan: ?string, x: float, y: float, source: int}>
+     * @return list<array{name: string, text: string, frames: list<string>, high: list<string>, width: int, height: int, frame: int, zoom: ?string, plan: ?string, x: float, y: float, source: int}>
      */
     public static function turntableTabs(array $section): array
     {
@@ -553,6 +554,13 @@ final class ProjectPage
                     'name' => (string) $item['row']['name'],
                     'text' => (string) ($item['row']['description'] ?? ''),
                     'frames' => $frames->map(fn (Media $media): string => $media->url())->all(),
+                    // Frame kamera atas
+                    'high' => collect(is_iterable($item['row']['images_top'] ?? null) ? $item['row']['images_top'] : [])
+                        ->filter(fn (mixed $media): bool => $media instanceof Media && $media->isImage())
+                        ->sortBy(fn (Media $media): string => (string) $media->filename, SORT_NATURAL | SORT_FLAG_CASE)
+                        ->map(fn (Media $media): string => $media->url())
+                        ->values()
+                        ->all(),
                     'width' => (int) ($frames->first()->width ?: 1600),
                     'height' => (int) ($frames->first()->height ?: 1200),
                     'frame' => $frame,
@@ -571,7 +579,7 @@ final class ProjectPage
      * Karusel fasilitas
      *
      * @param  array<string, mixed>  $section
-     * @return array{title: string, intro: ?string, items: list<array{title: string, image: string}>}|null
+     * @return array{title: string, intro: ?string, items: list<array{title: string, image: string, srcset: string, full: string}>}|null
      */
     private static function facilities(array $section): ?array
     {
@@ -580,6 +588,8 @@ final class ProjectPage
             ->map(fn (array $row): array => [
                 'title' => (string) $row['name'],
                 'image' => $row['image']->url('large'),
+                'srcset' => self::srcsetOf($row['image']),
+                'full' => self::fullUrl($row['image']),
             ])
             ->values()
             ->all();
@@ -842,6 +852,36 @@ final class ProjectPage
         return is_array($values[$handle] ?? null) ? $values[$handle] : [];
     }
 
+    /** Batas lebar asli */
+    private const FULL_MAX = 2560;
+
+    /** Asli bila wajar */
+    private static function fullUrl(Media $media): string
+    {
+        return $media->width !== null && $media->width <= self::FULL_MAX ? $media->url() : $media->url('large');
+    }
+
+    /** Srcset tanpa raksasa */
+    private static function srcsetOf(Media $media): string
+    {
+        $width = $media->width;
+        if (! $media->isImage() || $width === null) {
+            return '';
+        }
+        $candidates = [];
+        foreach (['medium' => 800, 'large' => 1600] as $name => $size) {
+            if ($width > $size) {
+                $candidates[$size] = $media->url($name).' '.$size.'w';
+            }
+        }
+        if ($width <= self::FULL_MAX) {
+            $candidates[$width] = $media->url().' '.$width.'w';
+        }
+        ksort($candidates);
+
+        return implode(', ', $candidates);
+    }
+
     /**
      * Gambar responsif
      *
@@ -855,7 +895,7 @@ final class ProjectPage
 
         return [
             'src' => $media->url($size),
-            'full' => $media->url('large'),
+            'full' => self::fullUrl($media),
             'srcset' => $media->srcset('medium', 'large'),
             'width' => $media->width,
             'height' => $media->height,

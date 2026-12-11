@@ -1,7 +1,10 @@
 // Scene scroll
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const size = Math.min(window.innerWidth, 1600) * Math.min(devicePixelRatio || 1, 2) > 1100 ? 'lg' : 'sm';
+// Ukuran sesuai layar
+const need = window.innerWidth * Math.min(devicePixelRatio || 1, 2);
+const wanted = need > 1500 ? 'xl' : need > 1100 ? 'lg' : 'sm';
+const sizeOf = (m) => (m.sizes?.[wanted] ? wanted : 'lg');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ramp = (v, a, b) => clamp((v - a) / (b - a), 0, 1);
 // Ramp halus
@@ -43,7 +46,7 @@ function frameSet(base) {
             loadOne();
           });
           img.onerror = loadOne;
-          img.src = base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
+          img.src = base + m.pattern.replace('{size}', sizeOf(m)).replace('{n}', String(i).padStart(3, '0'));
         };
         for (let k = 0; k < 6; k++) loadOne();
         // Frame detail opsional

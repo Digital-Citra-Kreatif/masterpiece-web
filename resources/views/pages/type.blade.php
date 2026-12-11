@@ -68,7 +68,7 @@
       @class(['tps', 'tps--spin' => $parts !== [] || $still, 'tps--still' => $still])
       aria-label="Detail {{ $t['name'] }}"
       @if ($hasCursor && ($parts !== [] || $still) && ($t['denah'] !== [] || $tabPlans->isNotEmpty())) data-view-cursor @endif
-      @if ($parts !== []) data-spin="drag" data-tabs="{{ json_encode(collect($parts)->map(fn (array $part): array => Arr::only($part, ['name', 'text', 'frames', 'width', 'height', 'frame', 'zoom', 'x', 'y']))) }}" @endif
+      @if ($parts !== []) data-spin="drag" data-tabs="{{ json_encode(collect($parts)->map(fn (array $part): array => Arr::only($part, ['name', 'text', 'frames', 'high', 'width', 'height', 'frame', 'zoom', 'x', 'y']))) }}" @endif
     >
       <div @class(['wrap', 'tps__grid', 'tps__grid--solo' => $parts === [] && ! $still])>
         @if ($parts !== [])
@@ -101,13 +101,16 @@
           <div class="tps__info">
             {{-- Tab nama --}}
             <div class="tps__tabs" data-spin-tabs>
-              <ul class="tph__tabs tps__tab-row" aria-label="Bagian 360°">
-                @foreach ($parts as $part)
-                  <li>
-                    <button class="tph__tab" type="button" aria-pressed="{{ $loop->first ? 'true' : 'false' }}" aria-controls="type-360-text" data-spin-tab="{{ $loop->index }}">{{ $part['name'] }}</button>
-                  </li>
-                @endforeach
-              </ul>
+              @if (count($parts) > 1)
+                {{-- Tab bila banyak --}}
+                <ul class="tph__tabs tps__tab-row" aria-label="Bagian 360°">
+                  @foreach ($parts as $part)
+                    <li>
+                      <button class="tph__tab" type="button" aria-pressed="{{ $loop->first ? 'true' : 'false' }}" aria-controls="type-360-text" data-spin-tab="{{ $loop->index }}">{{ $part['name'] }}</button>
+                    </li>
+                  @endforeach
+                </ul>
+              @endif
               <p class="tps__tab-text" id="type-360-text" aria-live="polite" data-spin-text{{ $first['text'] === '' ? ' hidden' : '' }}>{{ $first['text'] }}</p>
             </div>
 

@@ -216,6 +216,17 @@
   .fac--split .fac__slide {
     width: min(80vw, 340px);
   }
+
+  /* Panah kecil HP */
+  .fac__arrow {
+    width: 36px;
+    height: 36px;
+  }
+
+  .fac__arrow svg {
+    width: 16px;
+    height: 16px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

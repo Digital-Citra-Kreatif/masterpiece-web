@@ -7,7 +7,7 @@
   $slides = $split && count($facilities) > 0 && count($facilities) < 8 ? [...$facilities, ...$facilities] : $facilities;
   $lightbox = fn (int $index): string => json_encode([
       'title' => $heading['title'],
-      'items' => array_map(fn (array $f): array => ['src' => asset($f['image']), 'alt' => $f['title'], 'caption' => $f['title']], $facilities),
+      'items' => array_map(fn (array $f): array => ['src' => asset($f['full'] ?? $f['image']), 'alt' => $f['title'], 'caption' => $f['title']], $facilities),
       'index' => $index % max(1, count($facilities)),
   ]);
 @endphp
@@ -39,7 +39,7 @@
               @if ($split)
                 <button class="fac__zoom" type="button" data-view-target data-open="gallery" data-payload="{{ $lightbox($loop->index) }}" @if ($loop->index >= count($facilities)) tabindex="-1" @endif aria-label="Perbesar {{ $f['title'] }}"></button>
               @endif
-              <img src="{{ asset($f['image']) }}" alt="{{ $f['title'] }}" loading="lazy" decoding="async" />
+              <img src="{{ asset($f['image']) }}" @if (filled($f['srcset'] ?? null)) srcset="{{ $f['srcset'] }}" sizes="(min-width: 961px) 50vw, 100vw" @endif alt="{{ $f['title'] }}" loading="lazy" decoding="async" />
               @if ($site['showPlaceholderBadges'] && $loop->first)
                 <span class="badge fac__badge">Gambar contoh</span>
               @endif

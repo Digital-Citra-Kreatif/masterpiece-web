@@ -13,6 +13,7 @@
             <img
               class="hero__media"
               src="{{ asset($slide['src']) }}"
+              @if (filled($slide['srcset'] ?? null)) srcset="{{ $slide['srcset'] }}" sizes="100vw" @endif
               alt="{{ $slide['alt'] }}"
               decoding="async"
               @if ($loop->first) fetchpriority="high" @endif

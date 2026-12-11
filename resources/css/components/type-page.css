@@ -718,7 +718,7 @@ body.is-type .tps--spin::before {
 .tps__size {
   margin: 0 0 20px;
   color: var(--room);
-  font-size: clamp(26px, 2.4vw, 34px);
+  font-size: clamp(20px, 1.8vw, 26px);
   font-weight: 300;
   line-height: 1.1;
 }
