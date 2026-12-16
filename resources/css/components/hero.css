@@ -34,6 +34,15 @@
   object-fit: cover;
 }
 
+/* Kedalaman saat gulir */
+.hero :is(.hero__slides, .hero__video) {
+  scale: calc(1 + var(--cover, 0) * 0.1);
+}
+
+.hero__body {
+  translate: 0 calc(var(--cover, 0) * -18svh);
+}
+
 /* Slider hero */
 /* Lapisan slide sendiri */
 .hero__slides {

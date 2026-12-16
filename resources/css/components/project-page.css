@@ -1565,6 +1565,7 @@ button.pj-frame:focus-visible {
 /* Tinggi ikut gambar */
 .pj-band {
   position: relative;
+  overflow: hidden; /* Ruang parallax */
   margin: 0;
   background: var(--paper);
 }

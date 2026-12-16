@@ -134,6 +134,11 @@
   overflow: visible;
 }
 
+/* Transform milik parallax */
+.fac--split .fac__img img {
+  transition: none;
+}
+
 .fac--split .fac__img {
   position: relative;
   aspect-ratio: 3 / 2;

@@ -11,6 +11,9 @@ gsap.registerPlugin(ScrollTrigger);
  */
 const TARGETS = [
   ['.prj__frame img', -7, 7, 1.16],
+  ['.pj-band img', -7, 7, 1.16],
+  ['.fac__img img', -6, 6, 1.14],
+  ['.types--project .card__img img', -4, 4, 1.1], // Bangunan tetap utuh
 ];
 
 /**
@@ -34,6 +37,18 @@ export function initParallax(scope = document) {
           },
         );
       }
+    }
+    // Logo lapisan depan
+    for (const logo of scope.querySelectorAll('.prj__logo')) {
+      gsap.fromTo(
+        logo,
+        { y: 10 },
+        {
+          y: -22,
+          ease: 'none',
+          scrollTrigger: { trigger: logo.parentElement, start: 'top bottom', end: 'bottom top', scrub: 0.6 },
+        },
+      );
     }
   }, scope);
 }

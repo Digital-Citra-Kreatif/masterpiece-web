@@ -182,6 +182,7 @@ article.card {
 /* Isi penuh kotak */
 .types--project .card__img img {
   object-fit: cover;
+  transition: none; /* Transform milik parallax */
 }
 
 .types--project .card__open {
