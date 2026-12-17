@@ -412,7 +412,7 @@ class SiteContentSeeder extends Seeder
                     $text('name', 'Nama', ['required' => true, 'width' => 50]),
                 ]]),
                 ProjectPage::backgroundField(),
-            ]),
+            ], description: false),
             $section('turntable', '360°', [
                 $this->field('tabs', 'repeater', [], ['label' => 'Tab', 'fields' => [
                     $text('name', 'Nama', ['required' => true]),

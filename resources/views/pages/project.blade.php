@@ -74,7 +74,7 @@
         variant="split"
         :id="$sectionId('facilities')"
         :facilities="$s['facilities']['items']"
-        :heading="['title' => $s['facilities']['title'], 'intro' => $s['facilities']['intro']]"
+        :heading="['title' => $s['facilities']['title'], 'intro' => null]"
         :background="$s['facilities']['background']"
       />
     @endisset

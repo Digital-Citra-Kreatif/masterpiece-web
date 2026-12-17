@@ -106,7 +106,6 @@ class WestlakeProjectSeeder extends Seeder
             ],
             'facilities' => fn (): array => [
                 'title' => 'Fasilitas',
-                'description' => 'Tempat gaya hidup membuka peluang: destinasi yang dirancang untuk memperkaya pengalaman pelanggan sekaligus mendukung usaha yang terus bertumbuh.',
                 'items' => $this->rows([
                     ['Lakeside Social Deck', 'Data Facilities/Lakeside Social Deck.jpg'],
                     ['Kawasan Ramah Pejalan Kaki', 'Data Facilities/Walkable Neighborhood.jpg'],
