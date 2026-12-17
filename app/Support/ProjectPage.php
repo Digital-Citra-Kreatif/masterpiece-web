@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\UnitPoint;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Sunrice\Admin\Media\Media;
 use Sunrice\Cms\Content as Cms;
 use Sunrice\Cms\Models\EntryTranslation;
@@ -269,7 +270,7 @@ final class ProjectPage
      * Hero proyek
      *
      * @param  array<string, mixed>  $hero
-     * @return array{title: string, background: string, slides: list<array{type: string, src: string, srcset: string, alt: string}>, align: string, video: ?array{kind: 'video'|'iframe', src: string}}
+     * @return array{title: string, background: string, slides: list<array{type: string, src: string, srcset: string, alt: string}>, views: list<array<string, mixed>>, moves: list<array<string, mixed>>, align: string, video: ?array{kind: 'video'|'iframe', src: string}}
      */
     private static function hero(array $hero, string $fallbackTitle): array
     {
@@ -284,13 +285,78 @@ final class ProjectPage
             ->values()
             ->all();
 
+        $angles = self::heroViews($hero);
+
         return [
             'title' => filled($hero['heading'] ?? null) ? (string) $hero['heading'] : $fallbackTitle,
-            'background' => $slides === [] ? 'none' : 'slider',
+            'background' => $angles !== null ? 'views' : ($slides === [] ? 'none' : 'slider'),
+            'views' => $angles['views'] ?? [],
+            'moves' => $angles['moves'] ?? [],
             'slides' => $slides,
             'align' => array_key_exists($hero['align'] ?? '', self::HERO_ALIGN) ? (string) $hero['align'] : 'split',
             'video' => self::heroVideo($hero),
         ];
+    }
+
+    /**
+     * Sudut dan transisi hero
+     *
+     * @param  array<string, mixed>  $hero
+     * @return array{views: list<array{name: string, src: string, alt: string}>, moves: list<array{from: int, to: int, frames: list<string>, small: list<string>}>}|null
+     */
+    private static function heroViews(array $hero): ?array
+    {
+        $letters = ['A', 'B', 'C'];
+        $names = collect(is_iterable($hero['views'] ?? null) ? $hero['views'] : [])
+            ->filter(fn (mixed $row): bool => is_array($row) && filled($row['name'] ?? null))
+            ->take(count($letters))
+            ->values();
+        $count = $names->count();
+        $stills = [];
+        $moves = [];
+        foreach (is_iterable($hero['moves'] ?? null) ? $hero['moves'] : [] as $row) {
+            $from = array_search($row['from'] ?? null, $letters, true);
+            $to = array_search($row['to'] ?? null, $letters, true);
+            $frames = self::sortedImages($row['images'] ?? null);
+            if ($from === false || $to === false || $from === $to || max($from, $to) >= $count || $frames->count() < 2) {
+                continue;
+            }
+            // Ujung jadi gambar diam
+            $stills[$from] ??= $frames->first();
+            $stills[$to] ??= $frames->last();
+            $moves[] = [
+                'from' => $from,
+                'to' => $to,
+                'frames' => $frames->map(fn (Media $media): string => $media->url())->all(),
+                'small' => $frames->map(fn (Media $media): string => $media->url('medium'))->all(),
+            ];
+        }
+        // Semua sudut wajib bergambar
+        if ($count < 2 || count($stills) < $count) {
+            return null;
+        }
+
+        return [
+            'views' => $names->map(fn (array $row, int $index): array => [
+                'name' => (string) $row['name'],
+                'src' => $stills[$index]->url(),
+                'alt' => $stills[$index]->altIn() ?? '',
+            ])->all(),
+            'moves' => $moves,
+        ];
+    }
+
+    /**
+     * Gambar urut nama
+     *
+     * @return Collection<int, Media>
+     */
+    private static function sortedImages(mixed $images): Collection
+    {
+        return collect(is_iterable($images) ? $images : [])
+            ->filter(fn (mixed $media): bool => $media instanceof Media && $media->isImage())
+            ->sortBy(fn (Media $media): string => (string) $media->filename, SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
     }
 
     /**
@@ -512,7 +578,7 @@ final class ProjectPage
      * Tab 360° bergambar
      *
      * @param  array<string, mixed>  $section
-     * @return list<array{name: string, text: string, frames: list<string>, high: list<string>, width: int, height: int, frame: int, zoom: ?string, plan: ?string, x: float, y: float, source: int}>
+     * @return list<array{name: string, text: string, frames: list<string>, high: list<list<string>>, width: int, height: int, frame: int, zoom: ?string, plan: ?string, x: float, y: float, source: int}>
      */
     public static function turntableTabs(array $section): array
     {
@@ -523,10 +589,7 @@ final class ProjectPage
             ->map(fn (array $row): array => [
                 'row' => $row,
                 // Urut nama file
-                'frames' => collect(is_iterable($row['images'] ?? null) ? $row['images'] : [])
-                    ->filter(fn (mixed $media): bool => $media instanceof Media && $media->isImage())
-                    ->sortBy(fn (Media $media): string => (string) $media->filename, SORT_NATURAL | SORT_FLAG_CASE)
-                    ->values(),
+                'frames' => self::sortedImages($row['images'] ?? null),
             ]);
 
         // Cadangan tab pertama
@@ -554,11 +617,10 @@ final class ProjectPage
                     'name' => (string) $item['row']['name'],
                     'text' => (string) ($item['row']['description'] ?? ''),
                     'frames' => $frames->map(fn (Media $media): string => $media->url())->all(),
-                    // Frame kamera atas
-                    'high' => collect(is_iterable($item['row']['images_top'] ?? null) ? $item['row']['images_top'] : [])
-                        ->filter(fn (mixed $media): bool => $media instanceof Media && $media->isImage())
-                        ->sortBy(fn (Media $media): string => (string) $media->filename, SORT_NATURAL | SORT_FLAG_CASE)
-                        ->map(fn (Media $media): string => $media->url())
+                    // Tingkat kamera atas
+                    'high' => collect(['images_top', 'images_top_2', 'images_top_3'])
+                        ->map(fn (string $level): array => self::sortedImages($item['row'][$level] ?? null)->map(fn (Media $media): string => $media->url())->all())
+                        ->filter()
                         ->values()
                         ->all(),
                     'width' => (int) ($frames->first()->width ?: 1600),

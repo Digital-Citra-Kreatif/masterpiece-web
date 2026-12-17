@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\UnitPoint;
+use App\Support\ProjectPage;
 use Database\Seeders\SiteContentSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -1015,4 +1016,56 @@ test('an old page background moves into the white sections and the field is remo
         ->and($data['availability']['background']['type'] ?? 'default')->toBe('default')
         ->and($fields->pluck('handle'))->not->toContain('page_background')
         ->and(array_column($fields->firstWhere('handle', 'availability')['fields'], 'handle'))->toContain('background');
+});
+
+test('hero proyek memakai sudut dan transisi', function () {
+    (require database_path('migrations/2026_12_17_060000_add_dome_levels_and_hero_views.php'))->up();
+    $frames = fn (string $name): array => [projectImage("{$name}-2.png"), projectImage("{$name}-1.png")];
+    $hero = [
+        'heading' => 'Judul',
+        'media' => [projectImage('slide.png')],
+        'views' => [['name' => 'Fasad'], ['name' => 'Taman'], ['name' => 'Kolam']],
+        'moves' => [
+            ['from' => 'A', 'to' => 'B', 'images' => $frames('ab')],
+            ['from' => 'A', 'to' => 'C', 'images' => $frames('ac')],
+            ['from' => 'B', 'to' => 'C', 'images' => $frames('bc')],
+        ],
+    ];
+    publishProject($this->projects, ['hero' => $hero]);
+
+    $html = $this->get('/projects/westlake')->assertOk()
+        ->assertSeeInOrder(['data-hero-view>Fasad', 'data-hero-view>Taman', 'data-hero-view>Kolam'], false)
+        ->assertDontSee('data-hero-slides', false)
+        ->getContent();
+    preg_match('/data-hero-views="([^"]+)"/', $html, $match);
+    $data = json_decode(html_entity_decode($match[1]), true);
+    expect($data['moves'])->toHaveCount(3)
+        ->and($data['moves'][2])->toMatchArray(['from' => 1, 'to' => 2])
+        ->and($data['moves'][0]['frames'][0])->toContain('ab-1')
+        ->and($data['views'][2]['src'])->toContain('ac-2');
+});
+
+test('hero kembali ke slider bila sudut kurang gambar', function () {
+    publishProject($this->projects, ['hero' => [
+        'media' => [projectImage('slide.png')],
+        'views' => [['name' => 'Fasad'], ['name' => 'Taman']],
+        'moves' => [],
+    ]]);
+
+    $this->get('/projects/westlake')->assertOk()
+        ->assertSee('data-hero-slides', false)
+        ->assertDontSee('data-hero-views', false);
+});
+
+test('tab 360 memuat semua tingkat kamera', function () {
+    $media = fn (string $name): Media => Media::query()->findOrFail(projectImage($name));
+    $tabs = ProjectPage::turntableTabs(['tabs' => [[
+        'name' => 'Dome',
+        'images' => [$media('d0.png')],
+        'images_top' => [$media('d1.png')],
+        'images_top_2' => [$media('d2.png')],
+        'images_top_3' => [$media('d3.png')],
+    ]]]);
+
+    expect($tabs[0]['high'])->toHaveCount(3)->and($tabs[0]['high'][2][0])->toContain('d3');
 });

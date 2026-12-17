@@ -1,4 +1,6 @@
 // Mesin 360°
+import { createMorph } from './spin-morph.js';
+
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sets = new Map();
@@ -45,7 +47,7 @@ const boxOf = (img) => {
   if (boxes.has(img)) return boxes.get(img);
   let box = { x: 0, y: 0, w: 1, h: 1 };
   try {
-    const w = 96;
+    const w = 320;
     const h = Math.max(1, Math.round((w * img.naturalHeight) / img.naturalWidth));
     const c = document.createElement('canvas');
     Object.assign(c, { width: w, height: h });
@@ -128,11 +130,14 @@ export function spin(root) {
 
   const tab = () => tabs[active];
   // Sudut dari atas
-  let lift = 0; // 0 datar, 1 atas
+  let lift = 0; // 0 datar, naik bertingkat
   let liftId = 0;
+  let highReady = false; // Tingkat atas dimuat
+  let hurry = false; // Putaran cepat per frame
   const high = () => tab().high || [];
+  const tops = () => high().length; // Tingkat tertinggi
   const set = () => frameSet(tab().frames, request);
-  const highSet = () => (high().length ? frameSet(high(), request) : null);
+  const levelSet = (k) => (k > 0 ? frameSet(high()[k - 1], request) : set());
 
   // Ukur sekali saja
   const measure = () => {
@@ -191,56 +196,90 @@ export function spin(root) {
     return ((Math.floor(tab().frame + offset) % n) + n) % n;
   };
 
+  // Posisi di antara frame
+  const fraction = () => {
+    if (mode === 'scroll' || tab().frames.length < 2 || hurry) return 0;
+    const f = offset - Math.floor(offset);
+    return f < 0.02 || f > 0.98 ? 0 : f;
+  };
+
+  // Gerak antar gambar
+  const morph = reduced ? null : createMorph(() => request());
+  /** Siapkan pasangan terdekat */
+  const prepare = (i) => {
+    if (!morph || morph.busy || mode === 'scroll') return;
+    const total = tab().frames.length;
+    if (total < 2) return;
+    const pair = (a, b) => {
+      if (!a || !b || a === b || morph.has(a, b)) return false;
+      morph.prepare(a, b, boxOf(a), boxOf(b));
+      return true;
+    };
+    const at = (k, j) => {
+      const list = levelSet(k).frames;
+      return list[Math.round((j * list.length) / total) % list.length];
+    };
+    const now = Math.round(lift);
+    // Naik turun dulu
+    if (inView && highReady) {
+      for (const k of [now, now - 1, now + 1, now - 2]) if (k >= 0 && k < tops() && pair(at(k, i), at(k + 1, i))) return;
+    }
+    for (let d = 0; d <= total / 2; d++) {
+      for (const j of [(i + d) % total, (i - d - 1 + total) % total]) if (pair(at(now, j), at(now, (j + 1) % total))) return;
+    }
+  };
+
   function draw() {
     queued = false;
     if (!inView) return;
     const i = frameIndex();
     updateSpot(i);
-    const frames = set().frames;
-    const img = frames[i] || nearest(frames, i);
-    // Sudut sama, kamera atas
-    const upper = lift > 0 ? highSet()?.frames : null;
-    const j = upper ? Math.round((i * upper.length) / frames.length) % upper.length : -1;
-    const top = upper ? upper[j] || nearest(upper, j) : null;
-    const t = top ? lift : 0;
-    const key = `${active}:${t.toFixed(3)}:${img ? frames.indexOf(img) : -1}:${top ? upper.indexOf(top) : -1}:${canvas.width}`;
-    if (!img || key === drawn) return;
+    const total = set().frames.length;
+    // Sudut sama tiap tingkat
+    const pick = (k, at) => {
+      const list = levelSet(k).frames;
+      const j = Math.round((at * list.length) / total) % list.length;
+      return list[j] || nearest(list, j);
+    };
+    const level = Math.floor(lift);
+    const img = pick(level, i) || pick(0, i);
+    if (!img) return;
+    // Pasangan tujuan gerak
+    const rise = lift - level;
+    const turn = rise > 0 ? 0 : fraction();
+    const next = rise > 0 ? pick(level + 1, i) : turn > 0 ? pick(level, (i + 1) % total) : null;
+    const t = next && next !== img ? rise || turn : 0;
+    const key = `${t.toFixed(3)}:${img.src}:${next?.src}:${t > 0 && Boolean(morph?.has(img, next))}:${canvas.width}`;
+    prepare(i);
+    if (key === drawn) return;
     drawn = key;
     // Penuh atau utuh
     const fit = tab().frames.length > 1 ? Math.max : Math.min;
     // Posisi gambar penuh
     const place = (pic) => {
       const s = fit(canvas.width / pic.naturalWidth, canvas.height / pic.naturalHeight);
-      const dw = pic.naturalWidth * s;
-      const dh = pic.naturalHeight * s;
-      const b = boxOf(pic);
-      return { x: (canvas.width - dw) / 2, y: (canvas.height - dh) / 2, w: dw, h: dh, bx: b.x * dw, by: b.y * dh, bw: b.w * dw, bh: b.h * dh };
+      const w = pic.naturalWidth * s;
+      const h = pic.naturalHeight * s;
+      const box = boxOf(pic);
+      const [x, y] = [(canvas.width - w) / 2, (canvas.height - h) / 2];
+      return { x: x + box.x * w, y: y + box.y * h, w: box.w * w, h: box.h * h, box };
     };
-    // Rumah menyatu antar kamera
-    const paint = (pic, own, goal, alpha) => {
-      const sx = goal.bw / own.bw;
-      const sy = goal.bh / own.bh;
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(pic, goal.x + goal.bx - own.bx * sx, goal.y + goal.by - own.by * sy, own.w * sx, own.h * sy);
-    };
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
     const a = place(img);
-    if (t <= 0) paint(img, a, a, 1);
+    const b = t > 0 ? place(next) : a;
+    const mix = (p, q) => p + (q - p) * t;
+    const goal = { x: mix(a.x, b.x), y: mix(a.y, b.y), w: mix(a.w, b.w), h: mix(a.h, b.h) };
+    // Bangunan bergerak, bukan memudar
+    const between = t > 0 ? morph?.render(canvas.width, canvas.height, img, next, a.box, b.box, goal, t) : null;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (between) ctx.drawImage(between, 0, 0);
     else {
-      const b = place(top);
-      const mix = (p, q) => p + (q - p) * t;
-      const goal = { x: mix(a.x, b.x), y: mix(a.y, b.y), w: 0, h: 0, bx: mix(a.bx, b.bx), by: mix(a.by, b.by), bw: mix(a.bw, b.bw), bh: mix(a.bh, b.bh) };
-      // Pudar di tengah gerak
-      const f = clamp((t - 0.25) / 0.5, 0, 1);
-      const s = f * f * (3 - 2 * f);
-      if (s < 1) paint(img, a, goal, 1 - s);
-      if (s > 0) {
-        ctx.globalCompositeOperation = 'lighter';
-        paint(top, b, goal, s);
-        ctx.globalCompositeOperation = 'source-over';
-      }
+      // Cadangan sebelum siap
+      const pic = t < 0.5 ? img : next;
+      const { box } = t < 0.5 ? a : b;
+      const spot = rise > 0 ? goal : t < 0.5 ? a : b;
+      const [w, h] = [spot.w / box.w, spot.h / box.h];
+      ctx.drawImage(pic, spot.x - box.x * w, spot.y - box.y * h, w, h);
     }
-    ctx.globalAlpha = 1;
     if (poster) poster.hidden = true;
   }
 
@@ -361,7 +400,7 @@ export function spin(root) {
     const shown = frameIndex();
     active = index;
     offset = 0;
-    if (!high().length) lift = 0;
+    lift = Math.min(Math.round(lift), tops());
     // Lanjut sudut sekarang
     if (mode === 'drag' && same(before, tab())) {
       offset = shown - tab().frame;
@@ -400,26 +439,27 @@ export function spin(root) {
     const fixed = tab().frames.length < 2;
     steps.forEach((b) => { b.hidden = fixed; });
     canvas.classList.toggle('is-still', fixed);
+    canvas.style.touchAction = tops() > 1 ? 'none' : ''; // Dome butuh geser vertikal
     // Tombol kamera
-    tilts.forEach((b) => { b.hidden = !high().length || (b.dataset.spinTilt === '1') === (lift >= 0.5); });
+    tilts.forEach((b) => { b.hidden = !high().length || (b.dataset.spinTilt === '1') === (lift >= tops() / 2); });
   };
   still();
 
   // Pindah tinggi kamera
   const setLift = (value) => {
-    lift = clamp(value, 0, 1);
+    lift = clamp(value, 0, tops());
     still();
     request();
   };
   const tilt = (to) => {
-    if (!high().length) return;
-    highSet();
+    if (!tops()) return;
     const from = lift;
-    const target = to ? 1 : 0;
+    const target = clamp(to, 0, tops());
+    levelSet(target);
     const id = ++liftId;
     if (reduced || from === target) return setLift(target);
     const t0 = performance.now();
-    const ms = 1400 * Math.abs(target - from);
+    const ms = (tops() > 1 ? 800 : 1400) * Math.abs(target - from);
     const step = (now) => {
       if (id !== liftId) return;
       const k = Math.min(1, (now - t0) / ms);
@@ -430,12 +470,16 @@ export function spin(root) {
     requestAnimationFrame(step);
   };
   tilts.forEach((b) => b.addEventListener('click', () => {
-    tilt(b.dataset.spinTilt === '1');
+    tilt(b.dataset.spinTilt === '1' ? tops() : 0);
     // Fokus ke pasangan
     tilts.find((other) => !other.hidden)?.focus({ preventScroll: true });
   }));
   // Muat sudut atas
-  const preloadHigh = () => { highSet(); };
+  const preloadHigh = () => {
+    highReady = true;
+    high().forEach((_, k) => levelSet(k + 1));
+    request();
+  };
 
   // Drag dan tombol
   let startX = null;
@@ -444,8 +488,33 @@ export function spin(root) {
   let axis = null; // Kunci arah geser
   let startOffset = 0;
   const perPixel = () => tab().frames.length / Math.max(W, 1);
+  // Putaran mengejar jari
+  const CHASE_MS = 90;
+  let aim = 0;
+  let speed = 0; // Frame per milidetik
+  let movedAt = 0;
+  const chase = () => {
+    const id = ++glideId;
+    hurry = false;
+    let before = performance.now();
+    const step = (now) => {
+      if (id !== glideId) return;
+      const gap = aim - offset;
+      const done = startX === null && Math.abs(gap) < 0.03;
+      hurry = Math.abs(gap) > 4;
+      offset = done ? aim : offset + gap * (1 - Math.exp(-(now - before) / CHASE_MS));
+      before = now;
+      const shift = follow();
+      aim += shift;
+      startOffset += shift;
+      request();
+      if (!done) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
   canvas.addEventListener('pointerdown', (e) => {
     glideId++; // Geser menghentikan animasi
+    hurry = false;
     startX = e.clientX;
     startY = e.clientY;
     startLift = lift;
@@ -459,17 +528,44 @@ export function spin(root) {
     if (startX === null) return;
     const dx = e.clientX - startX;
     const dy = e.clientY - startY;
-    if (!axis && Math.hypot(dx, dy) > 8) axis = high().length && Math.abs(dy) > Math.abs(dx) ? 'y' : 'x';
+    if (!axis && Math.hypot(dx, dy) > 8) {
+      axis = high().length && Math.abs(dy) > Math.abs(dx) ? 'y' : 'x';
+      if (axis === 'y') offset = Math.round(offset); // Tepat di frame
+      else if (!reduced) {
+        aim = offset;
+        chase();
+      }
+    }
     // Geser vertikal naikkan kamera
-    if (axis === 'y') return setLift(startLift + dy / Math.max(H * 0.5, 1));
+    if (axis === 'y') return setLift(startLift + (dy * tops()) / Math.max(H * (tops() > 1 ? 0.7 : 0.5), 1));
     if (axis !== 'x') return;
-    offset = startOffset - dx * perPixel();
-    startOffset += follow();
-    request();
+    const to = startOffset - dx * perPixel();
+    if (reduced) {
+      offset = to;
+      startOffset += follow();
+      request();
+      return;
+    }
+    const now = performance.now();
+    speed = 0.6 * speed + (0.4 * (to - aim)) / Math.max(now - movedAt, 8);
+    movedAt = now;
+    aim = to;
   });
   const stop = () => {
-    if (startX !== null && axis === 'y') tilt(lift >= 0.5); // Mendarat ke sudut
+    if (startX !== null && axis === 'y') tilt(Math.round(lift)); // Mendarat ke tingkat
+    if (startX !== null && axis === 'x') {
+      // Meluncur lalu berhenti
+      const fling = reduced || performance.now() - movedAt > 80 ? 0 : clamp(speed * 260, -14, 14);
+      if (reduced) offset = Math.round(offset);
+      else aim = Math.round(aim + fling);
+      request();
+    } else if (startX !== null && !axis && fraction() && !reduced) {
+      // Disentuh saat meluncur
+      aim = Math.round(offset);
+      chase();
+    }
     startX = null;
+    speed = 0;
   };
   canvas.addEventListener('pointerup', stop);
   canvas.addEventListener('pointercancel', stop);
@@ -477,14 +573,14 @@ export function spin(root) {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       if (!high().length) return;
       e.preventDefault();
-      tilt(e.key === 'ArrowUp');
+      tilt(Math.round(lift) + (e.key === 'ArrowUp' ? 1 : -1));
       return;
     }
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (!step) return;
     e.preventDefault();
     glideId++;
-    offset += step;
+    offset = Math.round(offset) + step;
     follow();
     request();
   });
