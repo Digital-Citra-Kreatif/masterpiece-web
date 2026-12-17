@@ -124,8 +124,6 @@ export function spin(root) {
   const tab = () => tabs[active];
   // Sudut dari atas
   let lift = 0; // 0 datar, naik bertingkat
-  let liftId = 0;
-  let highReady = false; // Tingkat atas dimuat
   let hurry = false; // Putaran cepat per frame
   const high = () => tab().high || [];
   const tops = () => high().length; // Tingkat tertinggi
@@ -180,10 +178,6 @@ export function spin(root) {
       return list[Math.round((j * list.length) / total) % list.length];
     };
     const now = Math.round(lift);
-    // Naik turun dulu
-    if (inView && highReady) {
-      for (const k of [now, now - 1, now + 1, now - 2]) if (k >= 0 && k < tops() && pair(at(k, i), at(k + 1, i))) return;
-    }
     for (let d = 0; d <= total / 2; d++) {
       for (const j of [(i + d) % total, (i - d - 1 + total) % total]) if (pair(at(now, j), at(now, (j + 1) % total))) return;
     }
@@ -201,14 +195,13 @@ export function spin(root) {
       const j = Math.round((at * list.length) / total) % list.length;
       return list[j] || nearest(list, j);
     };
-    const level = Math.floor(lift);
+    const level = Math.round(lift); // Hanya render asli
     const img = pick(level, i) || pick(0, i);
     if (!img) return;
     // Pasangan tujuan gerak
-    const rise = lift - level;
-    const turn = rise > 0 ? 0 : fraction();
-    const next = rise > 0 ? pick(level + 1, i) : turn > 0 ? pick(level, (i + 1) % total) : null;
-    const t = next && next !== img ? rise || turn : 0;
+    const turn = fraction();
+    const next = turn > 0 ? pick(level, (i + 1) % total) : null;
+    const t = next && next !== img ? turn : 0;
     const key = `${t.toFixed(3)}:${img.src}:${next?.src}:${t > 0 && Boolean(morph?.has(img, next))}:${canvas.width}`;
     prepare(i);
     if (key === drawn) return;
@@ -236,7 +229,7 @@ export function spin(root) {
       // Cadangan sebelum siap
       const pic = t < 0.5 ? img : next;
       const { box } = t < 0.5 ? a : b;
-      const spot = rise > 0 ? goal : t < 0.5 ? a : b;
+      const spot = t < 0.5 ? a : b;
       const [w, h] = [spot.w / box.w, spot.h / box.h];
       ctx.drawImage(pic, spot.x - box.x * w, spot.y - box.y * h, w, h);
     }
@@ -405,27 +398,8 @@ export function spin(root) {
     still();
     request();
   };
-  const tilt = (to) => {
-    if (!tops()) return;
-    const from = lift;
-    const target = clamp(to, 0, tops());
-    levelSet(target);
-    const id = ++liftId;
-    if (reduced || from === target) return setLift(target);
-    const t0 = performance.now();
-    const ms = (tops() > 1 ? 800 : 1400) * Math.abs(target - from);
-    const step = (now) => {
-      if (id !== liftId) return;
-      const k = Math.min(1, (now - t0) / ms);
-      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
-      setLift(from + (target - from) * e);
-      if (k < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  };
   // Muat sudut atas
   const preloadHigh = () => {
-    highReady = true;
     high().forEach((_, k) => levelSet(k + 1));
     request();
   };
@@ -468,7 +442,6 @@ export function spin(root) {
     startY = e.clientY;
     startLift = lift;
     axis = null;
-    liftId++;
     startOffset = offset;
     preloadHigh();
     canvas.setPointerCapture(e.pointerId);
@@ -501,7 +474,7 @@ export function spin(root) {
     aim = to;
   });
   const stop = () => {
-    if (startX !== null && axis === 'y') tilt(Math.round(lift)); // Mendarat ke tingkat
+    if (startX !== null && axis === 'y') setLift(Math.round(lift)); // Mendarat ke tingkat
     if (startX !== null && axis === 'x') {
       // Meluncur lalu berhenti
       const fling = reduced || performance.now() - movedAt > 80 ? 0 : clamp(speed * 260, -14, 14);
@@ -522,7 +495,7 @@ export function spin(root) {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       if (!high().length) return;
       e.preventDefault();
-      tilt(Math.round(lift) + (e.key === 'ArrowUp' ? 1 : -1));
+      setLift(Math.round(lift) + (e.key === 'ArrowUp' ? 1 : -1));
       return;
     }
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
