@@ -71,10 +71,9 @@
 
     @isset($s['facilities'])
       <x-home.facilities
-        variant="split"
         :id="$sectionId('facilities')"
         :facilities="$s['facilities']['items']"
-        :heading="['title' => $s['facilities']['title'], 'intro' => null]"
+        :title="$s['facilities']['title']"
         :background="$s['facilities']['background']"
       />
     @endisset
@@ -85,7 +84,7 @@
 
     @isset($s['types'])
       @php($ty = $s['types'])
-      <x-home.type-grid variant="project" :id="$sectionId('types')" :types="$ty['cards']" :heading="['title' => $ty['title'], 'intro' => null]" :background="$ty['background']">
+      <x-home.type-grid :id="$sectionId('types')" :types="$ty['cards']" :heading="['title' => $ty['title'], 'intro' => null]" :background="$ty['background']">
         {{-- Gambar potongan --}}
         @if ($ty['heroImage'])
           <x-slot:top>

@@ -213,10 +213,6 @@ async function init(root) {
       w: el.offsetWidth,
       h: el.offsetHeight,
     }));
-    // Area hindari penanda
-    for (const el of root.querySelectorAll('[data-scene-avoid]')) {
-      avoid.push({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
-    }
   };
   const covered = (x, y) => avoid.some((r) => x > r.x - 28 && x < r.x + r.w + 28 && y > r.y - 28 && y < r.y + r.h + 28);
   const resize = () => {
@@ -427,8 +423,6 @@ async function init(root) {
   }
 
   // Gambar hotspot proyek
-  const picture = root.querySelector('[data-scene-card]');
-  const panelImg = root.querySelector('.scene__loc-img');
   const figure = root.querySelector('[data-place-figure]');
   // Pramuat gambar titik
   if (figure) {
@@ -506,15 +500,6 @@ async function init(root) {
     const c = spots[key];
     place.title.textContent = c.title;
     place.text.textContent = c.text;
-    if (picture && c.image) {
-      picture.hidden = false;
-      picture.querySelector('img').src = c.image;
-      picture.querySelector('img').alt = c.title;
-    }
-    if (panelImg) {
-      panelImg.hidden = !c.image;
-      if (c.image) panelImg.src = c.image;
-    }
   };
   const showPanel = (key) => {
     fillPanel(key);

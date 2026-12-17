@@ -307,7 +307,7 @@
     @endif
 
     @if ($pj && $pj['types'] !== [])
-      <x-home.type-grid variant="project" id="tipe-lain" :types="$pj['types']" :heading="['title' => $pj['othersTitle'], 'intro' => null]" />
+      <x-home.type-grid id="tipe-lain" :types="$pj['types']" :heading="['title' => $pj['othersTitle'], 'intro' => null]" />
     @endif
   </main>
 

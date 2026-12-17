@@ -1,5 +1,5 @@
 {{-- Scene scroll --}}
-@props(['id', 'title', 'intro', 'scene', 'hotspots', 'masterplan' => null, 'variant' => 'default', 'side' => 'left', 'pin' => null, 'card' => false, 'marker' => null, 'tracks' => null, 'panel' => null, 'transition' => null])
+@props(['id', 'title', 'intro', 'scene', 'hotspots', 'masterplan' => null, 'marker' => null, 'tracks' => null, 'panel' => null, 'transition' => null])
 
 @php
   $still = $scene['still'] ?? null;
@@ -18,16 +18,14 @@
           'zoomFast' => $h['zoomFast'] ?? null,
       ],
   ])->values();
-  $project = $variant === 'project';
   $zoom = ($masterplan['panel'] ?? $panel) === 'zoom';
-  $first = $spots->first(fn (array $s): bool => $s['content']['image'] !== null || $s['content']['text'] !== '');
   $base = $still ? null : rtrim(asset($scene['base']), '/').'/';
   $firstFrame = $still ? $still['src'] : $base.'lg/f_'.sprintf('%03d', $scene['startFrame'] ?? 0).'.jpg';
   [$frameW, $frameH] = $still ? [$still['width'], $still['height']] : [1280, 720];
 @endphp
 
 <section
-  @class(['scene', 'scene--masterplan' => $masterplan, 'scene--project' => $project, "scene--{$side}" => $project, 'scene--still' => $still])
+  @class(['scene', 'scene--masterplan' => $masterplan, 'scene--still' => $still])
   data-scene
   @if ($tracks) data-tracks="{{ json_encode($tracks) }}" @endif
   @if ($zoom) data-panel="zoom" @endif
@@ -57,13 +55,11 @@
 
     <div class="scene__markers">
       @foreach ($spots as $s)
-        <button @class(['spot', 'spot--marker' => $marker && ! $project]) type="button" data-spot="{{ $s['key'] }}" tabindex="-1" hidden>
+        <button @class(['spot', 'spot--marker' => $marker]) type="button" data-spot="{{ $s['key'] }}" tabindex="-1" hidden>
           <span class="spot__dot">
-            @if ($marker && ! $project)
+            @if ($marker)
               <x-project.marker :marker="$marker" />
               <span class="spot__no">{{ $s['number'] ?? $loop->iteration }}</span>
-            @elseif ($project && $pin)
-              <img src="{{ $pin }}" alt="" />
             @else
               {{ $loop->iteration }}
             @endif
@@ -128,9 +124,6 @@
     @endif
 
     <div class="scene__area wrap" data-phase="area">
-      @if ($project)
-        <div class="scene__box">
-      @endif
       <h2 class="display scene__area-title" id="{{ $id }}-title">{{ $title }}</h2>
       @if ($intro)
         <p class="scene__intro">{{ $intro }}</p>
@@ -145,18 +138,7 @@
           </li>
         @endforeach
       </ol>
-      @if ($project)
-        </div>
-      @endif
-
     </div>
-
-    @if ($card && $first)
-      <!-- Kartu gambar hotspot -->
-      <figure class="scene__card" data-scene-card data-scene-avoid @unless ($first['content']['image']) hidden @endunless>
-        <img class="scene__card-img" src="{{ $first['content']['image'] }}" alt="{{ $first['content']['title'] }}" />
-      </figure>
-    @endif
 
     @if ($zoom)
       <!-- Gambar titik terbuka -->
@@ -175,9 +157,6 @@
           Kembali ke {{ Str::lower($title) }}
         </button>
       @endunless
-      @if ($project && ! $card)
-        <img class="scene__loc-img" alt="" hidden />
-      @endif
       <h3 class="display scene__loc-title" id="{{ $id }}-loc-title" tabindex="-1"></h3>
       <p class="scene__loc-text"></p>
       <div class="scene__loc-nav">

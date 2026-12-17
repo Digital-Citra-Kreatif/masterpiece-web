@@ -10,16 +10,8 @@
 }
 
 /* Baris sebagai blok */
-.mo-line-mask,
 .mo-line {
   display: block;
-}
-
-/* Masker baris SplitText */
-.mo-line-mask {
-  /* Ekor huruf aman */
-  padding-bottom: 0.1em;
-  margin-bottom: -0.1em;
 }
 
 /* Bingkai overlay */

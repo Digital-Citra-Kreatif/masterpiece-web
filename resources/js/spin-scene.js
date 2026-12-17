@@ -83,16 +83,12 @@ const nearest = (frames, i) => {
 export function spin(root) {
   const tabs = JSON.parse(root.dataset.tabs || '[]');
   if (!tabs.length) return null;
-  const mode = root.dataset.spin;
   const canvas = root.querySelector('[data-spin-canvas]');
   const poster = root.querySelector('[data-spin-poster]');
   const text = root.querySelector('[data-spin-text]');
-  const name = root.querySelector('[data-spin-name]');
   const plans = root.querySelector('[data-spin-plans]');
   const buttons = [...root.querySelectorAll('[data-spin-tab]')];
   const steps = [...root.querySelectorAll('[data-spin-step]')];
-  const tilts = [...root.querySelectorAll('[data-spin-tilt]')]; // Kamera atas
-  const pin = root.querySelector('[data-spin-pin]'); // Isi tertahan gulir
   // Indikator dan detail
   const spot = root.querySelector('[data-spin-spot]');
   const zoomLayer = root.querySelector('[data-spin-zoom]');
@@ -117,14 +113,11 @@ export function spin(root) {
   // Putaran bersama
   const together = tabs.length > 1 && tabs[0].frames.length > 1 && tabs.every((t) => same(t, tabs[0]));
   let active = 0;
-  let seg = 0; // Bagian gulir
   let offset = 0; // Drag dalam frame
   let glideId = 0; // Animasi antar tab
   let drawn = '';
   let queued = false;
   let inView = false;
-  let top = 0;
-  let range = 0;
   let W = 0;
   let H = 0;
 
@@ -147,31 +140,8 @@ export function spin(root) {
     const ratio = Math.min(devicePixelRatio || 1, 2, Math.max(1, (tab().width || W) / Math.max(W, 1)));
     canvas.width = Math.max(1, Math.round(W * ratio));
     canvas.height = Math.max(1, Math.round(H * ratio));
-    if (mode === 'scroll') {
-      top = root.getBoundingClientRect().top + window.scrollY;
-      range = Math.max(1, root.offsetHeight - (pin ? pin.offsetHeight : window.innerHeight));
-    }
     drawn = '';
     request();
-  };
-
-  // Frame dari gulir
-  const scrolled = () => {
-    const count = tabs.length;
-    const p = clamp((window.scrollY - top) / range, 0, 0.9999);
-    const k = Math.min(count - 1, Math.floor(p * count));
-    if (k !== seg) {
-      seg = k;
-      if (offset) glide(); // Kembali ke sudut
-      if (!together) {
-        active = k;
-        label();
-      }
-    }
-    const n = tabs[k].frames.length;
-    // Rentang putaran tab
-    const span = together ? (((((k + 1 < count ? tabs[k + 1].frame : n) - tabs[k].frame) % n) + n) % n || n) : n;
-    return Math.floor(tabs[k].frame + (p * count - k) * span) % n;
   };
 
   // Tab pemilik sudut
@@ -182,23 +152,13 @@ export function spin(root) {
   };
 
   const frameIndex = () => {
-    if (mode === 'scroll') {
-      const base = scrolled() + Math.floor(offset); // Gulir ditambah geseran
-      const n = tabs[seg].frames.length;
-      const at = ((base % n) + n) % n;
-      if (together && owner(at) !== active) {
-        active = owner(at);
-        label();
-      }
-      return at;
-    }
     const n = tab().frames.length;
     return ((Math.floor(tab().frame + offset) % n) + n) % n;
   };
 
   // Posisi di antara frame
   const fraction = () => {
-    if (mode === 'scroll' || tab().frames.length < 2 || hurry) return 0;
+    if (tab().frames.length < 2 || hurry) return 0;
     const f = offset - Math.floor(offset);
     return f < 0.02 || f > 0.98 ? 0 : f;
   };
@@ -207,7 +167,7 @@ export function spin(root) {
   const morph = reduced ? null : createMorph(() => request());
   /** Siapkan pasangan terdekat */
   const prepare = (i) => {
-    if (!morph || morph.busy || mode === 'scroll') return;
+    if (!morph || morph.busy) return;
     const total = tab().frames.length;
     if (total < 2) return;
     const pair = (a, b) => {
@@ -345,7 +305,6 @@ export function spin(root) {
       text.textContent = tab().text;
       text.hidden = !tab().text;
     }
-    if (name) name.textContent = tab().name;
     // Denah ikut tab
     if (plans) {
       const own = plans.querySelector(`[data-spin-plan="${active}"]`);
@@ -402,7 +361,7 @@ export function spin(root) {
     offset = 0;
     lift = Math.min(Math.round(lift), tops());
     // Lanjut sudut sekarang
-    if (mode === 'drag' && same(before, tab())) {
+    if (same(before, tab())) {
       offset = shown - tab().frame;
       glide();
     } else {
@@ -414,15 +373,12 @@ export function spin(root) {
   };
   buttons.forEach((b, k) => b.addEventListener('click', () => {
     if (zoomed !== null && k !== active) closeZoom();
-    if (mode !== 'scroll') return show(k);
-    // Gulir ke tab
-    if (offset) glide();
-    window.scrollTo({ top: top + (k / tabs.length) * range + 2, behavior: reduced ? 'auto' : 'smooth' });
+    show(k);
   }));
 
   // Geser ganti tab
   const follow = () => {
-    if (!together || mode === 'scroll') return 0; // Gulir diatur frameIndex
+    if (!together) return 0;
     const n = tab().frames.length;
     const k = owner((((tab().frame + offset) % n) + n) % n);
     if (k === active) return 0;
@@ -440,8 +396,6 @@ export function spin(root) {
     steps.forEach((b) => { b.hidden = fixed; });
     canvas.classList.toggle('is-still', fixed);
     canvas.style.touchAction = tops() > 1 ? 'none' : ''; // Dome butuh geser vertikal
-    // Tombol kamera
-    tilts.forEach((b) => { b.hidden = !high().length || (b.dataset.spinTilt === '1') === (lift >= tops() / 2); });
   };
   still();
 
@@ -469,11 +423,6 @@ export function spin(root) {
     };
     requestAnimationFrame(step);
   };
-  tilts.forEach((b) => b.addEventListener('click', () => {
-    tilt(b.dataset.spinTilt === '1' ? tops() : 0);
-    // Fokus ke pasangan
-    tilts.find((other) => !other.hidden)?.focus({ preventScroll: true });
-  }));
   // Muat sudut atas
   const preloadHigh = () => {
     highReady = true;
@@ -680,18 +629,6 @@ export function spin(root) {
     }, { passive: true });
   }
 
-  if (mode === 'scroll') {
-    // Latar melebar naik
-    const open = () => {
-      const y = root.getBoundingClientRect().top;
-      const span = Math.max(1, Math.min(y + window.scrollY, window.innerHeight * 0.5)); // Dari posisi awal
-      root.style.setProperty('--spin-open', clamp(1 - y / span, 0, 1).toFixed(3));
-    };
-    open();
-    window.addEventListener('scroll', () => { open(); request(); }, { passive: true });
-    window.addEventListener('resize', open);
-  }
-
   new IntersectionObserver(([entry]) => {
     inView = entry.isIntersecting;
     if (inView) {
@@ -699,9 +636,7 @@ export function spin(root) {
       setTimeout(preloadHigh, 2000); // Setelah sudut datar
     }
   }, { rootMargin: '200px 0px' }).observe(root);
-  const observer = new ResizeObserver(measure);
-  observer.observe(canvas);
-  if (mode === 'scroll') observer.observe(document.body);
+  new ResizeObserver(measure).observe(canvas);
   set();
 
   return { show, get active() { return active; } };

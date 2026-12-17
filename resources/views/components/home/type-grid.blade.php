@@ -1,10 +1,9 @@
 {{-- Grid tipe unit --}}
-@props(['types', 'heading', 'id' => 'tipe', 'variant' => 'default', 'top' => null, 'before' => null, 'after' => null, 'background' => null])
+@props(['types', 'heading', 'id' => 'tipe', 'top' => null, 'background' => null])
 
-@php($project = $variant === 'project')
-@php($cursor = $project ? $site['cardCursor']['type'] : null)
+@php($cursor = $site['cardCursor']['type'])
 
-<section id="{{ $id }}" @class(['types', 'types--project' => $project, 'has-sec-bg' => $background]) @if ($background) style="{{ $background }}" @endif @if ($cursor) data-card-cursor="{{ $cursor }}" @endif @if ($cursor && $cursor !== 'default') data-view-cursor @endif aria-labelledby="{{ $id }}-title">
+<section id="{{ $id }}" @class(['types types--project', 'has-sec-bg' => $background]) @if ($background) style="{{ $background }}" @endif data-card-cursor="{{ $cursor }}" @if ($cursor !== 'default') data-view-cursor @endif aria-labelledby="{{ $id }}-title">
   @if ($top)
     <div class="types__top">
       <div class="wrap">{{ $top }}</div>
@@ -19,13 +18,11 @@
       :intro="$heading['intro']"
     />
 
-    {{ $before }}
-
     <ul class="types__grid">
       @foreach ($types as $t)
         @php($specs = $t['specs'] ?? array_values(array_filter([$t['lt'] !== null ? ['LT', "{$t['lt']} m²"] : null, $t['lb'] !== null ? ['LB', "{$t['lb']} m²"] : null, ['K. tidur', $t['bedrooms']], ['K. mandi', $t['bathrooms']]])))
         <li>
-          <{{ isset($t['sheet']) ? 'article' : 'a' }} class="card" @if ($project) data-view-target @endif @unless (isset($t['sheet'])) href="{{ $t['url'] }}" @endunless>
+          <{{ isset($t['sheet']) ? 'article' : 'a' }} class="card" data-view-target @unless (isset($t['sheet'])) href="{{ $t['url'] }}" @endunless>
             <div class="card__img">
               @if ($t['image'])
                 <img src="{{ asset($t['image']) }}" alt="{{ $t['name'] }}{{ $t['label'] ? ", {$t['label']}" : '' }}" loading="lazy" decoding="async" />
@@ -43,7 +40,7 @@
                     {{ $t['name'] }}
                   @endisset
                 </h3>
-                @if ($project && ($t['size'] ?? null))
+                @if ($t['size'] ?? null)
                   <span class="card__size">{{ $t['size'] }}</span>
                 @elseif ($t['label'])
                   <span class="card__label eyebrow">{{ $t['label'] }}</span>
@@ -61,11 +58,9 @@
         </li>
       @endforeach
     </ul>
-
-    {{ $after }}
   </div>
 
-  @if ($cursor && $cursor !== 'default')
+  @if ($cursor !== 'default')
     <x-view-cursor />
   @endif
 </section>

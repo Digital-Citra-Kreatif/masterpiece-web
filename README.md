@@ -1,77 +1,61 @@
 # Masterpiece Web
 
-Situs pemasaran untuk kawasan ruko dan hunian: pengunjung menjelajahi kawasan, cluster, fasilitas, dan tipe unit, termasuk tampilan 360° dan status unit di siteplan.
+Situs pemasaran properti: satu beranda berisi daftar proyek, lalu halaman untuk tiap proyek dan tiap tipe unit, termasuk tampilan 360° dan status unit di siteplan.
 
-Dibangun dengan Laravel 13 (PHP 8.5), Blade, dan Vite. Konten dikelola lewat CMS **sunrice/admin** + **sunrice/cms**.
+Dibangun dengan Laravel 13, Blade, dan Vite. Konten dikelola lewat CMS **sunrice/admin** + **sunrice/cms**.
 
 ## Halaman
 
-**Beranda** (`/`), berurutan dari atas:
-
-1. **Hero banner**: heading, deskripsi, dan latar berupa gambar/video. Lebih dari satu media jadi slider. Ada tombol Play Full Video.
-2. **Masterplan + Kawasan**: scene yang di-pin. Frame Masterplan membesar, lalu gulir memutar orbit kawasan dengan hotspot.
-3. **Lokasi**: peta kawasan (statis).
-4. **Cluster**: scroll scene seperti Kawasan.
-5. **Fasilitas**: carousel.
-6. **Tipe unit**: kartu yang menuju halaman tiap tipe.
-7. **Status siteplan**: titik status setiap unit (tersedia, dipesan, terjual).
-
-**Halaman tipe** (`/tipe/{slug}`): sekuens 360° fasad (WebRotate), bagian per lantai dengan denah, galeri, dan tur VR (3DVista).
+| Halaman | Alamat | Isi |
+|---|---|---|
+| Beranda | `/` | Hero dan kartu proyek per kategori |
+| Proyek | `/projects/{slug}` | Hero, Masterplan, Lokasi, Cluster, Fasilitas, 360°, Tipe, Ketersediaan unit, WhatsApp |
+| Tipe unit | `/{project}/types/{slug}` | 360°, denah, spesifikasi, galeri, VR, tipe lain |
 
 ## Konten
 
-| Konten | Sumber |
+| Konten | Letak di CMS |
 |---|---|
-| Hero banner, judul + deskripsi tiap section Beranda | CMS: Pages → Beranda |
-| Gambar, hotspot, daftar fasilitas, kartu tipe di Beranda | Sementara hardcode di `resources/data/home.php` (sekaligus jadi isi bawaan saat isian CMS kosong) |
-| Tipe unit (spesifikasi, denah, galeri, VR) | CMS: koleksi Tipe |
-| Status unit di siteplan | CMS: koleksi Unit |
-| Menu, label status, siteplan, proteksi media | CMS: Globals → Situs |
-| Teks fasad dan lantai yang sama untuk semua tipe | CMS: Globals → Tipe: bersama |
-| Posisi hotspot di scene, sekuens 360° | `resources/data/area.json`, `resources/data/sequence.php` (paket dari tim 3D) |
+| Beranda | Pages → Beranda |
+| Proyek, termasuk warna, font, dan logo proyek | Projects |
+| Tipe unit | Types |
+| Status unit di siteplan | Units, titiknya diatur di form proyek |
+| Logo, label status, preload, kursor, proteksi media | Globals → Situs |
+| Footer, halaman 404, maintenance | Globals |
 
-Data dari CMS diolah ke bentuk yang dibaca view di `app/Support/Content.php`.
+Data CMS diolah untuk view di `app/Support/Content.php` (beranda dan tipe) dan `app/Support/ProjectPage.php` (proyek). Isi cadangan saat CMS masih kosong ada di `resources/data/`.
 
-Struktur CMS (blueprint, koleksi, globals) dan konten awal ada di `database/seeders/SiteContentSeeder.php`. Seeder hanya menambahkan yang belum ada, jadi perubahan yang dibuat di admin tidak ditimpa.
+Perubahan struktur CMS dibuat lewat migration. Struktur awal untuk pemasangan baru ada di `database/seeders/SiteContentSeeder.php`.
 
 ## Struktur folder
 
 ```
-app/Support/Content.php        konten CMS → data untuk view
-resources/views/pages/         halaman Beranda dan tipe
+app/Support/                   konten CMS → data untuk view, pengolah ZIP 360°, pelacak titik
+resources/views/pages/         halaman beranda, proyek, dan tipe
 resources/views/components/    hero, scroll scene, fasilitas, kartu tipe, status unit, dll.
-resources/views/cms/           template yang dipilih CMS per koleksi/entri
+resources/views/cms/           template yang dipilih CMS per koleksi
 resources/css/components/      CSS per komponen
-resources/js/                  hero slider, scroll scene, masterplan, carousel, 360°, smooth scroll
-resources/data/                data hardcode dan paket dari tim 3D
-public/media/                  media hasil build (frame scene, video hero, still, placeholder)
-scripts/                       build media dari render mentah, tracking hotspot
-frontend/                      prototipe statis awal (referensi)
+resources/js/                  hero, scroll scene, 360°, carousel, parallax, dll.
+resources/data/                isi cadangan dan scene contoh
+public/media/                  media contoh untuk isi cadangan
+scripts/track-points.mjs       pelacak titik, dijalankan otomatis saat proyek disimpan
 ```
 
 ## Menjalankan secara lokal
 
-Situs dilayani Laravel Herd di `https://masterpiece-web.test`.
+Situs dilayani Laravel Herd di `http://masterpiece-web.test`.
 
 ```bash
 composer setup                                         # install, .env, key, migrate, build aset
 php artisan db:seed --class=SiteContentSeeder          # struktur CMS + konten awal
 php artisan sunrice:make-admin                         # akun admin CMS
 npm run dev                                            # Vite saat mengembangkan
+php artisan queue:work                                 # ukuran gambar dan ZIP 360°
 ```
 
 Admin CMS ada di `/admin`.
 
 Video hero berukuran lebih dari 2 MB. Kalau seeder gagal mengunggahnya, naikkan `upload_max_filesize` dan `post_max_size` di php.ini.
-
-## Media
-
-Render mentah dari klien diolah ke `public/media` dengan:
-
-```bash
-npm run media          # build media yang belum ada (--force untuk build ulang semua)
-npm run track          # posisi hotspot sementara untuk scene kawasan
-```
 
 ## Test
 
