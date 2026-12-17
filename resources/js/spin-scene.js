@@ -413,6 +413,7 @@ export function spin(root) {
   const perPixel = () => tab().frames.length / Math.max(W, 1);
   // Putaran mengejar jari
   const CHASE_MS = 90;
+  const LEVEL_PX = { touch: 28, other: 16 }; // Geseran per ketinggian
   let aim = 0;
   let speed = 0; // Frame per milidetik
   let movedAt = 0;
@@ -451,7 +452,8 @@ export function spin(root) {
     const dx = e.clientX - startX;
     const dy = e.clientY - startY;
     if (!axis && Math.hypot(dx, dy) > 8) {
-      axis = high().length && Math.abs(dy) > Math.abs(dx) ? 'y' : 'x';
+      // Dome bebas diagonal
+      axis = tops() > 1 ? 'xy' : tops() && Math.abs(dy) > Math.abs(dx) ? 'y' : 'x';
       if (axis === 'y') offset = Math.round(offset); // Tepat di frame
       else if (!reduced) {
         aim = offset;
@@ -459,8 +461,13 @@ export function spin(root) {
       }
     }
     // Geser vertikal naikkan kamera
-    if (axis === 'y') return setLift(startLift + (dy * tops()) / Math.max(H * (tops() > 1 ? 0.7 : 0.5), 1));
-    if (axis !== 'x') return;
+    if (axis === 'y') return setLift(startLift + dy / Math.max(H * 0.5, 1));
+    if (!axis) return;
+    if (axis === 'xy') {
+      const want = startLift + Math.trunc(dy / (LEVEL_PX[e.pointerType] ?? LEVEL_PX.other));
+      setLift(want);
+      startLift += lift - want; // Balik arah langsung terasa
+    }
     const to = startOffset - dx * perPixel();
     if (reduced) {
       offset = to;
@@ -474,8 +481,8 @@ export function spin(root) {
     aim = to;
   });
   const stop = () => {
-    if (startX !== null && axis === 'y') setLift(Math.round(lift)); // Mendarat ke tingkat
-    if (startX !== null && axis === 'x') {
+    if (startX !== null && axis !== 'x') setLift(Math.round(lift)); // Mendarat ke tingkat
+    if (startX !== null && axis?.startsWith('x')) {
       // Meluncur lalu berhenti
       const fling = reduced || performance.now() - movedAt > 80 ? 0 : clamp(speed * 260, -14, 14);
       if (reduced) offset = Math.round(offset);
