@@ -21,8 +21,9 @@ function viewMoves(root) {
   let raf = 0;
   let last = 0;
 
-  const load = (src) => {
+  const load = (src, high = false) => {
     const img = new Image();
+    if (high) img.fetchPriority = 'high';
     img.src = src;
     return img.decode().then(() => img);
   };
@@ -132,7 +133,7 @@ function viewMoves(root) {
 
   // Gambar tab disimpan
   const stills = [];
-  const still = (k) => (stills[k] ??= load(views[k]));
+  const still = (k) => (stills[k] ??= load(views[k], true));
 
   /** Tampil tanpa gerak */
   const jump = (to) => {
@@ -174,7 +175,6 @@ function viewMoves(root) {
   function prepare() {
     if (queued || !near || reduced || navigator.connection?.saveData) return;
     queued = true;
-    views.forEach((_, k) => still(k));
     // Tab berikutnya dulu
     const order = views.map((_, k) => (at + 1 + k) % views.length).filter((k) => k !== at);
     const first = order.map((k) => route(at, k)).filter(Boolean).map((way) => way.index);
@@ -199,6 +199,8 @@ function viewMoves(root) {
     near ||= entry.isIntersecting;
     prepare();
   }, { rootMargin: '100% 0px' }).observe(root);
+  // Gambar tab sejak awal
+  if (!reduced) views.forEach((_, k) => still(k));
   // Unduh setelah halaman siap
   const idle = () => setTimeout(() => {
     near = true;
