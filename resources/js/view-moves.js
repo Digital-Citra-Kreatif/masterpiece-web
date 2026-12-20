@@ -3,7 +3,6 @@ import { slideCards } from './tab-cards.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FPS = 30;
-const AHEAD = 3; // Cadangan sebelum mulai
 
 function viewMoves(root) {
   const { views, moves } = JSON.parse(root.dataset.viewMoves);
@@ -32,19 +31,10 @@ function viewMoves(root) {
   const pending = [];
   let workers = 0;
 
-  /** Frame terdekat dulu */
+  /** Rute aktif dulu */
   const pick = () => {
-    let best = 0;
-    if (run) {
-      let score = Infinity;
-      pending.forEach((item, k) => {
-        if (item.index !== run.index) return;
-        const ahead = (item.i - run.pos) * run.dir;
-        const s = ahead >= 0 ? ahead : 1000 - ahead;
-        if (s < score) [score, best] = [s, k];
-      });
-    }
-    return pending.splice(best, 1)[0];
+    const k = run ? pending.findIndex((item) => item.index === run.index) : -1;
+    return pending.splice(Math.max(k, 0), 1)[0];
   };
 
   const pump = () => {
@@ -67,12 +57,12 @@ function viewMoves(root) {
     const { frames, small: light } = moves[index];
     const end = frames.length - 1;
     lists[index] = new Array(frames.length).fill(null);
-    // Dua ujung dulu
-    for (let k = 0; k <= end / 2; k++) {
-      for (const i of new Set([k, end - k])) {
-        pending.push({ index, i, src: small && i > 0 && i < end ? light[i] : frames[i] });
-      }
-    }
+    // Kasar ke halus
+    const level = (i) => (i === 0 || i === end ? 0 : 6 - Math.min(5, Math.log2(i & -i)));
+    frames
+      .map((_, i) => i)
+      .sort((a, b) => level(a) - level(b) || a - b)
+      .forEach((i) => pending.push({ index, i, src: small && i > 0 && i < end ? light[i] : frames[i] }));
     pump();
     return lists[index];
   };
@@ -112,32 +102,24 @@ function viewMoves(root) {
   const tick = (now) => {
     raf = 0;
     if (!run || !visible) return;
-    const { list, dir } = run;
+    const { list } = run;
+    const end = list.length - 1;
     const step = (Math.min(now - last, 100) / 1000) * FPS * (wanted === null ? 1 : 4); // Antrean dipercepat
     last = now;
-    const end = list.length - 1;
-    const from = dir > 0 ? 0 : end;
-    const gone = () => Math.abs(run.pos - from);
-    // Tunggu cadangan frame
-    if (!run.ready) {
-      const need = Math.min(AHEAD, end);
-      run.ready = Array.from({ length: need }, (_, k) => list[from + dir * k]).every((img) => img !== null);
+    const stop = run.dir > 0 ? end : 0;
+    const start = end - stop;
+    run.pos = Math.min(end, Math.max(0, run.pos + run.dir * step));
+    // Lewati frame belum ada
+    let i = Math.round(run.pos);
+    while (!list[i] && i !== start) i -= run.dir;
+    if (list[i] && i !== run.drawn) {
+      run.drawn = i;
+      paint(list[i]);
     }
-    if (run.ready) {
-      let left = run.part + step;
-      while (left >= 1 && gone() < end && list[run.pos + dir] !== null) {
-        run.pos += dir;
-        left -= 1;
-      }
-      run.part = Math.min(left, 1);
-      if (run.pos !== run.drawn) {
-        run.drawn = run.pos;
-        paint(list[run.pos]);
-      }
-      if (run.pos === (dir > 0 ? end : 0)) {
-        settle();
-        return;
-      }
+    // Gagal muat tetap selesai
+    if (run.pos === stop && (run.drawn === stop || list[stop] === false)) {
+      settle();
+      return;
     }
     raf = requestAnimationFrame(tick);
   };
@@ -177,7 +159,7 @@ function viewMoves(root) {
     goal = to;
     mark();
     const list = fetchMove(way.index);
-    run = { index: way.index, list, dir: way.dir, pos: way.dir > 0 ? 0 : list.length - 1, part: 0, drawn: -1, ready: false };
+    run = { index: way.index, list, dir: way.dir, pos: way.dir > 0 ? 0 : list.length - 1, drawn: -1 };
     play();
   }
 
