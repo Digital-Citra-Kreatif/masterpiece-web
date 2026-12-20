@@ -130,13 +130,16 @@ function viewMoves(root) {
     raf = requestAnimationFrame(tick);
   };
 
+  // Gambar tab disimpan
+  const stills = [];
+  const still = (k) => (stills[k] ??= load(views[k]));
+
   /** Tampil tanpa gerak */
   const jump = (to) => {
-    const index = moves.findIndex((m) => m.from === to || m.to === to);
     goal = to;
     mark();
-    load(index < 0 ? views[to] : moves[index].frames.at(moves[index].from === to ? 0 : -1)).then((img) => {
-      if (goal === to) paint(img);
+    still(to).then((img) => {
+      if (goal === to && !run) paint(img);
     }, () => {});
     at = to;
   };
@@ -156,9 +159,12 @@ function viewMoves(root) {
     if (to === at) return;
     const way = reduced ? null : route(at, to);
     if (!way) return jump(to);
+    const list = fetchMove(way.index);
+    // Koneksi lambat: langsung ganti
+    const stop = way.dir > 0 ? list.length - 1 : 0;
+    if (!list[stop] || list.filter(Boolean).length < list.length / 4) return jump(to);
     goal = to;
     mark();
-    const list = fetchMove(way.index);
     run = { index: way.index, list, dir: way.dir, pos: way.dir > 0 ? 0 : list.length - 1, drawn: -1 };
     play();
   }
@@ -168,6 +174,7 @@ function viewMoves(root) {
   function prepare() {
     if (queued || !near || reduced || navigator.connection?.saveData) return;
     queued = true;
+    views.forEach((_, k) => still(k));
     // Tab berikutnya dulu
     const order = views.map((_, k) => (at + 1 + k) % views.length).filter((k) => k !== at);
     const first = order.map((k) => route(at, k)).filter(Boolean).map((way) => way.index);
@@ -189,9 +196,16 @@ function viewMoves(root) {
   }).observe(root);
   // Unduh sebelum terlihat
   new IntersectionObserver(([entry]) => {
-    near = entry.isIntersecting;
+    near ||= entry.isIntersecting;
     prepare();
   }, { rootMargin: '100% 0px' }).observe(root);
+  // Unduh setelah halaman siap
+  const idle = () => setTimeout(() => {
+    near = true;
+    prepare();
+  }, 1500);
+  if (document.readyState === 'complete') idle();
+  else addEventListener('load', idle, { once: true });
 }
 
 for (const root of document.querySelectorAll('[data-view-moves]')) viewMoves(root);
