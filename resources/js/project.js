@@ -13,3 +13,8 @@ import './whatsapp.js';
 if (document.querySelector('[data-spin]')) {
   import('./spin-scene.js');
 }
+
+// Tab dengan transisi
+if (document.querySelector('[data-view-moves]')) {
+  import('./view-moves.js');
+}

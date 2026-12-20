@@ -629,7 +629,7 @@ button.pj-frame:focus-visible {
 }
 
 /* Geser untuk memutar */
-.tph__canvas {
+.tph__canvas:not([hidden]) {
   display: block;
   cursor: grab;
   touch-action: pan-y;

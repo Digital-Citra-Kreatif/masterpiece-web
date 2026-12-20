@@ -336,6 +336,7 @@ final class Content
             'vr' => ['url' => $values['vr_url'] ?? ''],
             'turntable' => $turntable !== [] ? $turntable : ($project['turntable']['tabs'] ?? []),
             'project' => $project,
+            'order' => ProjectPage::ordered(array_keys(ProjectPage::TYPE_SECTIONS), $values['section_order'] ?? null),
         ];
     }
 

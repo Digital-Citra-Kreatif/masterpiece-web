@@ -35,92 +35,12 @@
 }
 
 /* Kedalaman saat gulir */
-.hero :is(.hero__slides, .hero__views, .hero__video) {
+.hero :is(.hero__slides, .hero__video) {
   scale: calc(1 + var(--cover, 0) * 0.1);
 }
 
 .hero__body {
   translate: 0 calc(var(--cover, 0) * -18svh);
-}
-
-/* Hero berpindah sudut */
-.hero__views {
-  position: absolute;
-  inset: 0;
-}
-
-.hero__views img.hero__media {
-  transform: none;
-  transition: none;
-}
-
-/* Pilihan sudut */
-.hero__angles {
-  position: absolute;
-  right: var(--gutter);
-  bottom: calc(40px + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  pointer-events: auto;
-  border-radius: var(--radius, 0);
-  background: rgb(8 10 12 / 0.5);
-  backdrop-filter: blur(6px);
-}
-
-.hero__angle {
-  min-height: 44px;
-  padding: 0 20px;
-  border: 0;
-  background: none;
-  color: #fff;
-  font: inherit;
-  font-size: 15px;
-  cursor: pointer;
-}
-
-/* Garis sudut aktif */
-.hero__angle::after {
-  content: '';
-  display: block;
-  height: 1px;
-  margin-top: 4px;
-  background: currentColor;
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.6s var(--ease-expo);
-}
-
-.hero__angle:is(:hover, [aria-pressed='true'])::after {
-  transform: none;
-}
-
-.hero__angle:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: -4px;
-}
-
-/* Konten kanan, pilihan kiri */
-.hero--x-right .hero__angles {
-  right: auto;
-  left: var(--gutter);
-}
-
-@media (max-width: 760px) {
-  /* Di bawah judul */
-  .hero .hero__angles {
-    position: static;
-    align-self: flex-start;
-    margin-top: 20px;
-  }
-
-  .hero__angle {
-    padding: 0 16px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hero__angle::after {
-    transition: none;
-  }
 }
 
 /* Slider hero */

@@ -134,6 +134,8 @@ class SiteContentSeeder extends Seeder
                             ]), ['x', 'y']),
                         ]]),
                     ]]),
+                    // Paling akhir
+                    $this->orderField(ProjectPage::TYPE_SECTIONS),
                 ]],
                 ['handle' => 'unit', 'title' => 'Unit', 'fields' => [
                     $this->field('project', 'entries', ['collections' => ['projects'], 'multiple' => false], [
@@ -317,6 +319,8 @@ class SiteContentSeeder extends Seeder
                 $text('email', 'Email', ['translatable' => false, 'width' => 50, 'validation' => ['email']]),
             ]]),
             $globalStyle,
+            // Paling akhir
+            $this->orderField(array_map(fn (array $section): string => $section['label'], ProjectPage::SECTIONS)),
         ]];
     }
 
@@ -340,6 +344,7 @@ class SiteContentSeeder extends Seeder
             ...($description ? [$textarea('description', 'Deskripsi')] : []),
             ...$fields,
         ]]);
+        $letters = array_map(fn (string $letter): array => ['value' => $letter, 'label' => $letter], ['A', 'B', 'C']);
         // Panel bawah gambar
         $percent = fn (string $handle, string $label): array => $this->field($handle, 'number', ['min' => 0, 'max' => 100], [
             'label' => $label, 'translatable' => false, 'width' => 50,
@@ -418,6 +423,11 @@ class SiteContentSeeder extends Seeder
                     $text('name', 'Nama', ['required' => true]),
                     $textarea('description', 'Deskripsi'),
                     $gallery('images', 'Gambar'),
+                ]]),
+                $this->field('moves', 'repeater', ['max' => 3], ['label' => 'Transisi antar tab', 'translatable' => false, 'instructions' => 'Tab berurutan: A, B, C. Arah balik otomatis', 'fields' => [
+                    $this->field('from', 'select', ['options' => $letters], ['label' => 'Dari tab', 'translatable' => false, 'width' => 50]),
+                    $this->field('to', 'select', ['options' => $letters], ['label' => 'Ke tab', 'translatable' => false, 'width' => 50]),
+                    $gallery('images', 'Gambar transisi', ['instructions' => 'Urut nama file']),
                 ]]),
             ], description: false),
             $section('types', 'Tipe', [
@@ -581,6 +591,21 @@ class SiteContentSeeder extends Seeder
      * @param  array<string, mixed>  $extra
      * @return array<string, mixed>
      */
+    /**
+     * Urutan section, digeser
+     *
+     * @param  array<string, string>  $labels
+     * @return array<string, mixed>
+     */
+    private function orderField(array $labels): array
+    {
+        $options = collect($labels)->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])->values()->all();
+
+        return $this->field('section_order', 'repeater', [], ['label' => 'Urutan section', 'translatable' => false, 'instructions' => 'Geser baris untuk mengubah urutan. Section yang tidak ada di daftar tampil di akhir.', 'fields' => [
+            $this->field('section', 'select', ['options' => $options], ['label' => 'Section', 'required' => true, 'translatable' => false]),
+        ]]);
+    }
+
     private function field(string $handle, string $type, array $config = [], array $extra = []): array
     {
         return ['handle' => $handle, 'type' => $type, 'config' => $config, ...$extra];

@@ -5,7 +5,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 gsap.registerPlugin(ScrollTrigger);
 
 // Section berpin
-const PINNED = '[data-scene], [data-spin], .hero';
+const PINNED = '[data-scene], [data-spin], [data-view-moves], .hero';
 
 /**
  * Pasang transisi section

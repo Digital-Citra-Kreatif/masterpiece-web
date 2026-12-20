@@ -1018,43 +1018,51 @@ test('an old page background moves into the white sections and the field is remo
         ->and(array_column($fields->firstWhere('handle', 'availability')['fields'], 'handle'))->toContain('background');
 });
 
-test('hero proyek memakai sudut dan transisi', function () {
-    (require database_path('migrations/2026_12_17_060000_add_dome_levels_and_hero_views.php'))->up();
+test('tab 360 proyek berpindah lewat gambar transisi', function () {
     $frames = fn (string $name): array => [projectImage("{$name}-2.png"), projectImage("{$name}-1.png")];
-    $hero = [
-        'heading' => 'Judul',
-        'media' => [projectImage('slide.png')],
-        'views' => [['name' => 'Fasad'], ['name' => 'Taman'], ['name' => 'Kolam']],
-        'moves' => [
-            ['from' => 'A', 'to' => 'B', 'images' => $frames('ab')],
-            ['from' => 'A', 'to' => 'C', 'images' => $frames('ac')],
-            ['from' => 'B', 'to' => 'C', 'images' => $frames('bc')],
+    publishProject($this->projects, [
+        'hero' => ['media' => [projectImage('slide.png')]],
+        'turntable' => [
+            'tabs' => [['name' => 'Fasad', 'description' => 'Tampak depan.'], ['name' => 'Taman'], ['name' => 'Kolam']],
+            'moves' => [
+                ['from' => 'A', 'to' => 'B', 'images' => $frames('ab')],
+                ['from' => 'A', 'to' => 'C', 'images' => $frames('ac')],
+                ['from' => 'B', 'to' => 'C', 'images' => $frames('bc')],
+            ],
         ],
-    ];
-    publishProject($this->projects, ['hero' => $hero]);
+    ]);
 
     $html = $this->get('/projects/westlake')->assertOk()
-        ->assertSeeInOrder(['data-hero-view>Fasad', 'data-hero-view>Taman', 'data-hero-view>Kolam'], false)
-        ->assertDontSee('data-hero-slides', false)
+        ->assertSee('data-hero-slides', false)
+        ->assertSeeInOrder(['id="view-360"', 'data-spin-tab="0"', 'Fasad', 'data-spin-tab="2"', 'Kolam', 'data-view-canvas'], false)
+        ->assertDontSee('data-spin="drag"', false)
         ->getContent();
-    preg_match('/data-hero-views="([^"]+)"/', $html, $match);
+    preg_match('/data-view-moves="([^"]+)"/', $html, $match);
     $data = json_decode(html_entity_decode($match[1]), true);
     expect($data['moves'])->toHaveCount(3)
         ->and($data['moves'][2])->toMatchArray(['from' => 1, 'to' => 2])
         ->and($data['moves'][0]['frames'][0])->toContain('ab-1')
-        ->and($data['views'][2]['src'])->toContain('ac-2');
+        ->and($data['views'][2])->toContain('ac-2');
 });
 
-test('hero kembali ke slider bila sudut kurang gambar', function () {
-    publishProject($this->projects, ['hero' => [
-        'media' => [projectImage('slide.png')],
-        'views' => [['name' => 'Fasad'], ['name' => 'Taman']],
-        'moves' => [],
+test('tab 360 tanpa transisi lengkap tetap memakai gambar tab', function () {
+    publishProject($this->projects, ['turntable' => [
+        'tabs' => [['name' => 'Fasad', 'images' => [projectImage('fasad.png')]], ['name' => 'Taman']],
+        'moves' => [['from' => 'A', 'to' => 'C', 'images' => [projectImage('a.png'), projectImage('b.png')]]],
     ]]);
 
     $this->get('/projects/westlake')->assertOk()
-        ->assertSee('data-hero-slides', false)
-        ->assertDontSee('data-hero-views', false);
+        ->assertSee('data-spin="drag"', false)
+        ->assertDontSee('data-view-moves', false);
+});
+
+test('field sudut hero pindah ke 360 proyek', function () {
+    (require database_path('migrations/2026_12_17_060000_add_dome_levels_and_hero_views.php'))->up();
+    (require database_path('migrations/2026_12_17_120000_move_hero_views_to_turntable.php'))->up();
+
+    $fields = collect(Blueprint::query()->where('handle', 'project')->firstOrFail()->fields);
+    expect(array_column($fields->firstWhere('handle', 'hero')['fields'], 'handle'))->toContain('media')->not->toContain('views', 'moves')
+        ->and(array_count_values(array_column($fields->firstWhere('handle', 'turntable')['fields'], 'handle'))['moves'])->toBe(1);
 });
 
 test('tab 360 memuat semua tingkat kamera', function () {
@@ -1068,4 +1076,51 @@ test('tab 360 memuat semua tingkat kamera', function () {
     ]]]);
 
     expect($tabs[0]['high'])->toHaveCount(3)->and($tabs[0]['high'][2][0])->toContain('d3');
+});
+
+test('urutan section proyek mengikuti CMS, sisa section tetap di akhir', function () {
+    $types = EntryTranslation::query()->whereIn('slug', ['tipe-1', 'tipe-2'])->get()->keyBy('slug');
+    $project = publishProject($this->projects, [
+        'global_style' => inactiveStyle(),
+        'hero' => ['heading' => 'Westlake'],
+        // Fasilitas tidak disebut
+        'section_order' => [['section' => 'types'], ['section' => 'masterplan']],
+        'facilities' => ['title' => 'Facilities', 'items' => [['name' => 'Kolam', 'image' => projectImage('kolam.jpg')]]],
+        'types' => ['title' => 'Type', 'units' => [$types['tipe-1']->entry_id, $types['tipe-2']->entry_id]],
+    ]);
+
+    $page = ProjectPage::page($project, $project->values());
+    expect(array_keys($page['sections']))->toBe(['types', 'facilities'])
+        ->and(array_column($page['nav'], 'href'))->toBe(['#type', '#facility']);
+
+    $this->get('/projects/westlake')
+        ->assertOk()
+        ->assertSeeInOrder(['id="type"', 'id="facility"'], false);
+});
+
+test('tanpa urutan CMS section proyek dan tipe memakai urutan bawaan', function () {
+    expect(ProjectPage::ordered(['a', 'b', 'c'], null))->toBe(['a', 'b', 'c'])
+        ->and(ProjectPage::ordered(['a', 'b', 'c'], [['section' => 'c'], ['section' => 'c'], ['section' => 'x']]))->toBe(['c', 'a', 'b']);
+});
+
+test('urutan section halaman tipe mengikuti CMS', function () {
+    $type = EntryTranslation::query()->where('slug', 'tipe-1')->firstOrFail();
+    $project = publishProject($this->projects, [
+        'global_style' => inactiveStyle(),
+        'hero' => ['heading' => 'Westlake'],
+        'types' => ['title' => 'Type', 'units' => [$type->entry_id, EntryTranslation::query()->where('slug', 'tipe-2')->value('entry_id')]],
+    ]);
+    $type->update(['data' => [...$type->fresh()->data, 'project' => $project->entry_id, 'section_order' => [['section' => 'others'], ['section' => 'detail']]]]);
+
+    $this->get('/westlake/tipe/tipe-1')
+        ->assertOk()
+        ->assertSeeInOrder(['id="tipe-lain"', 'aria-label="Detail '], false);
+});
+
+test('field urutan section ada di blueprint proyek dan tipe, bisa digeser', function () {
+    foreach (['project' => 'masterplan', 'tipe' => 'detail'] as $handle => $first) {
+        $field = collect(Blueprint::query()->where('handle', $handle)->firstOrFail()->fields)->firstWhere('handle', 'section_order');
+        expect($field['type'])->toBe('repeater')
+            ->and($field['fields'][0]['config']['options'][0]['value'])->toBe($first);
+    }
 });

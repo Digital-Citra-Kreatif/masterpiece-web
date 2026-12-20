@@ -1,5 +1,6 @@
 // Mesin 360°
 import { createMorph } from './spin-morph.js';
+import { slideCards } from './tab-cards.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -281,19 +282,9 @@ export function spin(root) {
     layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600, easing: 'ease' }).finished.then(() => layer.remove(), () => {});
   };
 
-  // Kartu tab bergeser
-  const parts = buttons.map((b) => b.closest('.tph__part')).filter(Boolean);
-  let pressed = active;
-
   // Teks tab aktif
   const label = () => {
-    const tops = pressed !== active && !reduced ? parts.map((part) => part.getBoundingClientRect().top) : null;
-    pressed = active;
-    buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(k === active)));
-    tops?.forEach((top, k) => {
-      const shift = top - parts[k].getBoundingClientRect().top;
-      if (shift) parts[k].animate([{ transform: `translateY(${shift}px)` }, { transform: 'none' }], { duration: 550, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
-    });
+    slideCards(buttons, () => buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(k === active))));
     if (text) {
       text.textContent = tab().text;
       text.hidden = !tab().text;

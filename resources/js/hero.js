@@ -17,11 +17,6 @@ for (const video of document.querySelectorAll('.hero__video')) {
   });
 }
 
-// Hero berpindah sudut
-if (document.querySelector('[data-hero-views]')) {
-  import('./hero-views.js');
-}
-
 // Durasi slide
 const IMAGE_MS = 6000;
 

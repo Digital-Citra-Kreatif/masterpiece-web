@@ -1,25 +1,24 @@
-// Hero berpindah sudut
+// Tab berpindah sudut
+import { slideCards } from './tab-cards.js';
+
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FPS = 30;
-const REST_MS = 4500; // Jeda tiap sudut
-const BLEND = 6; // Frame pelebur awal
-const AHEAD = 12; // Cadangan sebelum mulai
+const AHEAD = 3; // Cadangan sebelum mulai
 
-function heroViews(root) {
-  const { views, moves } = JSON.parse(root.dataset.heroViews);
-  const hero = root.closest('.hero');
-  const canvas = root.querySelector('canvas');
+function viewMoves(root) {
+  const { views, moves } = JSON.parse(root.dataset.viewMoves);
+  const poster = root.querySelector('[data-spin-poster]');
+  const canvas = root.querySelector('[data-view-canvas]');
   const ctx = canvas.getContext('2d');
-  const buttons = [...hero.querySelectorAll('[data-hero-view]')];
+  const buttons = [...root.querySelectorAll('[data-spin-tab]')];
   const small = innerWidth <= 760; // Frame ringan HP
   const lists = moves.map(() => null);
   let at = 0; // Sudut sekarang
   let goal = 0; // Sudut tujuan
   let wanted = null; // Pilihan berikutnya
   let run = null;
-  let auto = !reduced && !navigator.connection?.saveData;
   let visible = false;
-  let timer = 0;
+  let near = false; // Dekat layar
   let raf = 0;
   let last = 0;
 
@@ -29,25 +28,53 @@ function heroViews(root) {
     return img.decode().then(() => img);
   };
 
-  /** Muat urut arah putar */
-  const fetchMove = (index, back) => {
+  // Antrean unduh frame
+  const pending = [];
+  let workers = 0;
+
+  /** Frame terdekat dulu */
+  const pick = () => {
+    let best = 0;
+    if (run) {
+      let score = Infinity;
+      pending.forEach((item, k) => {
+        if (item.index !== run.index) return;
+        const ahead = (item.i - run.pos) * run.dir;
+        const s = ahead >= 0 ? ahead : 1000 - ahead;
+        if (s < score) [score, best] = [s, k];
+      });
+    }
+    return pending.splice(best, 1)[0];
+  };
+
+  const pump = () => {
+    while (workers < 6 && pending.length) {
+      workers++;
+      const { index, i, src } = pick();
+      load(src)
+        .catch(() => false)
+        .then((img) => {
+          lists[index][i] = img;
+          workers--;
+          pump();
+        });
+    }
+  };
+
+  /** Daftar frame transisi */
+  const fetchMove = (index) => {
     if (lists[index]) return lists[index];
     const { frames, small: light } = moves[index];
     const end = frames.length - 1;
-    const list = new Array(frames.length).fill(null);
-    lists[index] = list;
-    // Ujung tetap tajam
-    const order = frames.map((src, i) => [i, small && i > 0 && i < end ? light[i] : src]);
-    if (back) order.reverse();
-    let next = 0;
-    const one = async () => {
-      while (next < order.length) {
-        const [i, src] = order[next++];
-        list[i] = await load(src).catch(() => false);
+    lists[index] = new Array(frames.length).fill(null);
+    // Dua ujung dulu
+    for (let k = 0; k <= end / 2; k++) {
+      for (const i of new Set([k, end - k])) {
+        pending.push({ index, i, src: small && i > 0 && i < end ? light[i] : frames[i] });
       }
-    };
-    for (let k = 0; k < 6; k++) one();
-    return list;
+    }
+    pump();
+    return lists[index];
   };
 
   const route = (a, b) => {
@@ -55,18 +82,23 @@ function heroViews(root) {
     return index < 0 ? null : { index, dir: moves[index].from === a ? 1 : -1 };
   };
 
-  const paint = (img, alpha = 1) => {
+  const paint = (img) => {
     if (!img) return;
     if (canvas.hidden) {
       Object.assign(canvas, { width: img.naturalWidth, height: img.naturalHeight, hidden: false });
-      ctx.drawImage(root.querySelector('img'), 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(poster, 0, 0, canvas.width, canvas.height);
     }
-    ctx.globalAlpha = alpha;
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    ctx.globalAlpha = 1;
   };
 
-  const mark = () => buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(k === (wanted ?? goal))));
+  let marked = 0;
+  const mark = () => {
+    const now = wanted ?? goal;
+    if (now === marked) return;
+    marked = now;
+    slideCards(buttons, () => buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(k === now))));
+    canvas.setAttribute('aria-label', canvas.getAttribute('aria-label').replace(/, [^,]*$/, `, ${buttons[now].textContent.trim()}`));
+  };
 
   const settle = () => {
     run = null;
@@ -75,14 +107,13 @@ function heroViews(root) {
     wanted = null;
     mark();
     if (next !== null && next !== at) go(next);
-    else rest();
   };
 
   const tick = (now) => {
     raf = 0;
     if (!run || !visible) return;
     const { list, dir } = run;
-    const step = (Math.min(now - last, 100) / 1000) * FPS * (wanted === null ? 1 : 2.5); // Antrean dipercepat
+    const step = (Math.min(now - last, 100) / 1000) * FPS * (wanted === null ? 1 : 4); // Antrean dipercepat
     last = now;
     const end = list.length - 1;
     const from = dir > 0 ? 0 : end;
@@ -101,7 +132,7 @@ function heroViews(root) {
       run.part = Math.min(left, 1);
       if (run.pos !== run.drawn) {
         run.drawn = run.pos;
-        paint(list[run.pos], Math.min(1, gone() / BLEND));
+        paint(list[run.pos]);
       }
       if (run.pos === (dir > 0 ? end : 0)) {
         settle();
@@ -113,7 +144,7 @@ function heroViews(root) {
 
   const play = () => {
     if (raf || !run || !visible) return;
-    last = performance.now();
+    last = performance.now() - 1000 / FPS; // Frame pertama langsung
     raf = requestAnimationFrame(tick);
   };
 
@@ -122,15 +153,13 @@ function heroViews(root) {
     const index = moves.findIndex((m) => m.from === to || m.to === to);
     goal = to;
     mark();
-    load(index < 0 ? views[to].src : moves[index].frames.at(moves[index].from === to ? 0 : -1)).then((img) => {
+    load(index < 0 ? views[to] : moves[index].frames.at(moves[index].from === to ? 0 : -1)).then((img) => {
       if (goal === to) paint(img);
     }, () => {});
     at = to;
-    rest();
   };
 
   function go(to) {
-    clearTimeout(timer);
     if (run) {
       if (to === goal) wanted = null;
       else if (to === at) {
@@ -142,47 +171,45 @@ function heroViews(root) {
       mark();
       return;
     }
-    if (to === at) return rest();
+    if (to === at) return;
     const way = reduced ? null : route(at, to);
     if (!way) return jump(to);
     goal = to;
     mark();
-    const list = fetchMove(way.index, way.dir < 0);
-    run = { list, dir: way.dir, pos: way.dir > 0 ? 0 : list.length - 1, part: 0, drawn: -1, ready: false };
+    const list = fetchMove(way.index);
+    run = { index: way.index, list, dir: way.dir, pos: way.dir > 0 ? 0 : list.length - 1, part: 0, drawn: -1, ready: false };
     play();
   }
 
-  /** Jeda lalu lanjut */
-  function rest() {
-    clearTimeout(timer);
-    if (!visible || reduced) return;
-    const next = (at + 1) % views.length;
-    const way = route(at, next);
-    if (way && auto) fetchMove(way.index, way.dir < 0);
-    if (auto) timer = setTimeout(() => go(next), REST_MS);
+  /** Siapkan semua transisi */
+  let queued = false;
+  function prepare() {
+    if (queued || !near || reduced || navigator.connection?.saveData) return;
+    queued = true;
+    // Tab berikutnya dulu
+    const order = views.map((_, k) => (at + 1 + k) % views.length).filter((k) => k !== at);
+    const first = order.map((k) => route(at, k)).filter(Boolean).map((way) => way.index);
+    for (const index of new Set([...first, ...moves.keys()])) fetchMove(index);
   }
 
   buttons.forEach((b, k) => {
-    b.addEventListener('click', () => {
-      auto = false; // Pengunjung memegang kendali
-      go(k);
-    });
+    b.addEventListener('click', () => go(k));
     // Siapkan saat disentuh
     b.addEventListener('pointerenter', () => {
       const way = reduced ? null : route(at, k);
-      if (way) fetchMove(way.index, way.dir < 0);
+      if (way) fetchMove(way.index);
     });
   });
 
-  const start = () => new IntersectionObserver(([entry]) => {
+  new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
-    if (!visible) clearTimeout(timer);
-    else if (run) play();
-    else rest();
-  }).observe(hero);
-  // Setelah halaman siap
-  if (document.readyState === 'complete') start();
-  else addEventListener('load', start, { once: true });
+    if (visible && run) play();
+  }).observe(root);
+  // Unduh sebelum terlihat
+  new IntersectionObserver(([entry]) => {
+    near = entry.isIntersecting;
+    prepare();
+  }, { rootMargin: '100% 0px' }).observe(root);
 }
 
-for (const root of document.querySelectorAll('[data-hero-views]')) heroViews(root);
+for (const root of document.querySelectorAll('[data-view-moves]')) viewMoves(root);

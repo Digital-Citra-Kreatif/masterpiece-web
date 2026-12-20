@@ -78,6 +78,15 @@ final class ProjectPage
         'availability' => ['id' => 'unit', 'label' => 'Unit'],
     ];
 
+    /** Urutan section tipe */
+    public const TYPE_SECTIONS = [
+        'detail' => '360° dan keterangan',
+        'info' => 'Ringkasan unit',
+        'specs' => 'Spesifikasi bangunan',
+        'plans' => 'Denah (bila tanpa 360°)',
+        'others' => 'Tipe lain',
+    ];
+
     private const FALLBACK_FONT = "'DM Sans Variable', 'Helvetica Neue', Arial, sans-serif";
 
     /**
@@ -152,7 +161,7 @@ final class ProjectPage
      */
     private static function sections(array $values, int $project): array
     {
-        return array_filter([
+        $sections = array_filter([
             'masterplan' => self::masterplan(self::group($values, 'masterplan'), $project),
             'location' => self::location(self::group($values, 'location')),
             'cluster' => self::cluster(self::group($values, 'cluster'), $project),
@@ -161,6 +170,29 @@ final class ProjectPage
             'types' => self::types(self::group($values, 'types')),
             'availability' => self::availability(self::group($values, 'availability'), $project),
         ]);
+        // Urutan dari CMS
+        $order = self::ordered(array_keys(self::SECTIONS), $values['section_order'] ?? null);
+
+        return array_filter(array_merge(array_fill_keys($order, null), $sections));
+    }
+
+    /**
+     * Urutan section CMS
+     *
+     * @param  list<string>  $handles  urutan bawaan
+     * @return list<string>
+     */
+    public static function ordered(array $handles, mixed $rows): array
+    {
+        $picked = collect(is_iterable($rows) ? $rows : [])
+            ->map(fn (mixed $row): mixed => is_array($row) ? ($row['section'] ?? null) : null)
+            ->filter(fn (mixed $handle): bool => in_array($handle, $handles, true))
+            ->unique()
+            ->values()
+            ->all();
+
+        // Sisa di akhir
+        return [...$picked, ...array_values(array_diff($handles, $picked))];
     }
 
     /**
@@ -171,12 +203,12 @@ final class ProjectPage
      */
     private static function nav(array $sections, string $base = ''): array
     {
-        return collect(self::SECTIONS)
-            ->filter(fn (array $section, string $handle): bool => isset($sections[$handle]))
-            // Judul section CMS
+        // Ikut urutan section
+        return collect($sections)
             ->map(fn (array $section, string $handle): array => [
-                'href' => $base.'#'.$section['id'],
-                'label' => filled($sections[$handle]['title'] ?? null) ? (string) $sections[$handle]['title'] : $section['label'],
+                'href' => $base.'#'.self::SECTIONS[$handle]['id'],
+                // Judul section CMS
+                'label' => filled($section['title'] ?? null) ? (string) $section['title'] : self::SECTIONS[$handle]['label'],
                 'active' => false,
                 'newTab' => false,
             ])
@@ -270,7 +302,7 @@ final class ProjectPage
      * Hero proyek
      *
      * @param  array<string, mixed>  $hero
-     * @return array{title: string, background: string, slides: list<array{type: string, src: string, srcset: string, alt: string}>, views: list<array<string, mixed>>, moves: list<array<string, mixed>>, align: string, video: ?array{kind: 'video'|'iframe', src: string}}
+     * @return array{title: string, background: string, slides: list<array{type: string, src: string, srcset: string, alt: string}>, align: string, video: ?array{kind: 'video'|'iframe', src: string}}
      */
     private static function hero(array $hero, string $fallbackTitle): array
     {
@@ -285,64 +317,12 @@ final class ProjectPage
             ->values()
             ->all();
 
-        $angles = self::heroViews($hero);
-
         return [
             'title' => filled($hero['heading'] ?? null) ? (string) $hero['heading'] : $fallbackTitle,
-            'background' => $angles !== null ? 'views' : ($slides === [] ? 'none' : 'slider'),
-            'views' => $angles['views'] ?? [],
-            'moves' => $angles['moves'] ?? [],
+            'background' => $slides === [] ? 'none' : 'slider',
             'slides' => $slides,
             'align' => array_key_exists($hero['align'] ?? '', self::HERO_ALIGN) ? (string) $hero['align'] : 'split',
             'video' => self::heroVideo($hero),
-        ];
-    }
-
-    /**
-     * Sudut dan transisi hero
-     *
-     * @param  array<string, mixed>  $hero
-     * @return array{views: list<array{name: string, src: string, alt: string}>, moves: list<array{from: int, to: int, frames: list<string>, small: list<string>}>}|null
-     */
-    private static function heroViews(array $hero): ?array
-    {
-        $letters = ['A', 'B', 'C'];
-        $names = collect(is_iterable($hero['views'] ?? null) ? $hero['views'] : [])
-            ->filter(fn (mixed $row): bool => is_array($row) && filled($row['name'] ?? null))
-            ->take(count($letters))
-            ->values();
-        $count = $names->count();
-        $stills = [];
-        $moves = [];
-        foreach (is_iterable($hero['moves'] ?? null) ? $hero['moves'] : [] as $row) {
-            $from = array_search($row['from'] ?? null, $letters, true);
-            $to = array_search($row['to'] ?? null, $letters, true);
-            $frames = self::sortedImages($row['images'] ?? null);
-            if ($from === false || $to === false || $from === $to || max($from, $to) >= $count || $frames->count() < 2) {
-                continue;
-            }
-            // Ujung jadi gambar diam
-            $stills[$from] ??= $frames->first();
-            $stills[$to] ??= $frames->last();
-            $moves[] = [
-                'from' => $from,
-                'to' => $to,
-                'frames' => $frames->map(fn (Media $media): string => $media->url())->all(),
-                'small' => $frames->map(fn (Media $media): string => $media->url('medium'))->all(),
-            ];
-        }
-        // Semua sudut wajib bergambar
-        if ($count < 2 || count($stills) < $count) {
-            return null;
-        }
-
-        return [
-            'views' => $names->map(fn (array $row, int $index): array => [
-                'name' => (string) $row['name'],
-                'src' => $stills[$index]->url(),
-                'alt' => $stills[$index]->altIn() ?? '',
-            ])->all(),
-            'moves' => $moves,
         ];
     }
 
@@ -562,16 +542,67 @@ final class ProjectPage
      * Tab 360°
      *
      * @param  array<string, mixed>  $section
-     * @return array{title: string, intro: ?string, tabs: list<array{name: string, text: string, frames: list<string>, width: int, height: int, frame: int, config: string, root: string}>}|null
+     * @return array{title: string, tabs: list<array<string, mixed>>, moves: list<array<string, mixed>>}|null
      */
     private static function turntable(array $section, int $project): ?array
     {
-        $tabs = collect(self::turntableTabs($section))
+        $linked = self::linkedTabs($section);
+        $tabs = $linked['tabs'] ?? collect(self::turntableTabs($section))
             ->map(fn (array $tab): array => Arr::except($tab, 'source'))
             ->all();
 
         // Wajib ada tab
-        return $tabs === [] ? null : self::section($section, ['tabs' => $tabs], true);
+        return $tabs === [] ? null : self::section($section, ['tabs' => $tabs, 'moves' => $linked['moves'] ?? []], true);
+    }
+
+    /**
+     * Tab dengan transisi
+     *
+     * @param  array<string, mixed>  $section
+     * @return array{tabs: list<array{name: string, text: string, frames: list<string>, width: int, height: int, frame: int}>, moves: list<array{from: int, to: int, frames: list<string>, small: list<string>}>}|null
+     */
+    private static function linkedTabs(array $section): ?array
+    {
+        $letters = ['A', 'B', 'C'];
+        $rows = collect(is_iterable($section['tabs'] ?? null) ? $section['tabs'] : [])
+            ->filter(fn (mixed $row): bool => is_array($row) && filled($row['name'] ?? null))
+            ->values();
+        $count = $rows->count();
+        $stills = [];
+        $moves = [];
+        foreach (is_iterable($section['moves'] ?? null) ? $section['moves'] : [] as $row) {
+            $from = array_search($row['from'] ?? null, $letters, true);
+            $to = array_search($row['to'] ?? null, $letters, true);
+            $frames = self::sortedImages($row['images'] ?? null);
+            if ($from === false || $to === false || $from === $to || max($from, $to) >= $count || $frames->count() < 2) {
+                continue;
+            }
+            // Ujung jadi gambar diam
+            $stills[$from] ??= $frames->first();
+            $stills[$to] ??= $frames->last();
+            $moves[] = [
+                'from' => $from,
+                'to' => $to,
+                'frames' => $frames->map(fn (Media $media): string => $media->url())->all(),
+                'small' => $frames->map(fn (Media $media): string => $media->url('medium'))->all(),
+            ];
+        }
+        // Semua tab wajib bergambar
+        if ($count < 2 || count($stills) < $count) {
+            return null;
+        }
+
+        return [
+            'tabs' => $rows->map(fn (array $row, int $index): array => [
+                'name' => (string) $row['name'],
+                'text' => (string) ($row['description'] ?? ''),
+                'frames' => [$stills[$index]->url()],
+                'width' => (int) ($stills[$index]->width ?: 1600),
+                'height' => (int) ($stills[$index]->height ?: 900),
+                'frame' => 0,
+            ])->all(),
+            'moves' => $moves,
+        ];
     }
 
     /**

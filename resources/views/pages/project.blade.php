@@ -27,80 +27,77 @@
       <x-home.hero :hero="[...$p['hero'], 'eyebrow' => $p['title'], 'cue' => 'Gulir ke bawah', 'subtitle' => '']" />
     </div>
 
-    {{-- Scene Masterplan Cluster --}}
-    @isset($s['masterplan'])
-      @php($mp = $s['masterplan'])
-      @if ($mp['scene'])
-        <x-scroll-scene
-          :id="$sectionId('masterplan')"
-          :title="$mp['title']"
-          :intro="null"
-          :scene="$mp['scene']['scene']"
-          :hotspots="$mp['scene']['hotspots']"
-          :tracks="$mp['scene']['tracks'] ?? null"
-          :masterplan="['title' => $mp['title'], 'text' => $mp['intro'], 'video' => $mp['scene']['video'] ?? null, 'panel' => 'zoom', 'collage' => $mp['collage']]"
-          :marker="$marker"
-        />
-      @else
-        <x-project.points :section="$mp" :id="$sectionId('masterplan')" />
-      @endif
-    @endisset
-
-    @isset($s['location'])
-      <x-project.location :loc="$s['location']" :id="$sectionId('location')" />
-    @endisset
-
-    @isset($s['cluster'])
-      @php($cl = $s['cluster'])
-      @if ($cl['scene'])
-        <x-scroll-scene
-          :id="$sectionId('cluster')"
-          :title="$cl['title']"
-          :intro="null"
-          :scene="$cl['scene']['scene']"
-          :hotspots="$cl['scene']['hotspots']"
-          :tracks="$cl['scene']['tracks'] ?? null"
-          :marker="$marker"
-          panel="zoom"
-          transition="fade"
-        />
-      @else
-        <x-project.points :section="$cl" :id="$sectionId('cluster')" />
-      @endif
-    @endisset
-
-    @isset($s['facilities'])
-      <x-home.facilities
-        :id="$sectionId('facilities')"
-        :facilities="$s['facilities']['items']"
-        :title="$s['facilities']['title']"
-        :background="$s['facilities']['background']"
-      />
-    @endisset
-
-    @isset($s['turntable'])
-      <x-project.spin-scene :section="$s['turntable']" :id="$sectionId('turntable')" />
-    @endisset
-
-    @isset($s['types'])
-      @php($ty = $s['types'])
-      <x-home.type-grid :id="$sectionId('types')" :types="$ty['cards']" :heading="['title' => $ty['title'], 'intro' => null]" :background="$ty['background']">
-        {{-- Gambar potongan --}}
-        @if ($ty['heroImage'])
-          <x-slot:top>
-            <x-project.band :image="$ty['heroImage']" />
-          </x-slot:top>
+    {{-- Urutan dari CMS --}}
+    @foreach (array_keys($s) as $handle)
+      @if ($handle === 'masterplan')
+        {{-- Scene Masterplan Cluster --}}
+        @php($mp = $s['masterplan'])
+        @if ($mp['scene'])
+          <x-scroll-scene
+            :id="$sectionId('masterplan')"
+            :title="$mp['title']"
+            :intro="null"
+            :scene="$mp['scene']['scene']"
+            :hotspots="$mp['scene']['hotspots']"
+            :tracks="$mp['scene']['tracks'] ?? null"
+            :masterplan="['title' => $mp['title'], 'text' => $mp['intro'], 'video' => $mp['scene']['video'] ?? null, 'panel' => 'zoom', 'collage' => $mp['collage']]"
+            :marker="$marker"
+          />
+        @else
+          <x-project.points :section="$mp" :id="$sectionId('masterplan')" />
         @endif
-      </x-home.type-grid>
-    @endisset
-
-    @isset($s['availability'])
-      {{-- Ketersediaan unit --}}
-      <x-home.unit-update :id="$sectionId('availability')" :units="$s['availability']['units']" :counts="$s['availability']['counts']" :heading="['title' => $s['availability']['title'], 'intro' => $s['availability']['intro']]"
-        :background="$s['availability']['background']"
-        :siteplan="$s['availability']['siteplan'] ? ['image' => $s['availability']['siteplan']['full'], 'width' => $s['availability']['siteplan']['width'] ?: 1600, 'height' => $s['availability']['siteplan']['height'] ?: 1000, 'placeholder' => false] : null"
-      />
-    @endisset
+      @endif
+      @if ($handle === 'location')
+        <x-project.location :loc="$s['location']" :id="$sectionId('location')" />
+      @endif
+      @if ($handle === 'cluster')
+        @php($cl = $s['cluster'])
+        @if ($cl['scene'])
+          <x-scroll-scene
+            :id="$sectionId('cluster')"
+            :title="$cl['title']"
+            :intro="null"
+            :scene="$cl['scene']['scene']"
+            :hotspots="$cl['scene']['hotspots']"
+            :tracks="$cl['scene']['tracks'] ?? null"
+            :marker="$marker"
+            panel="zoom"
+            transition="fade"
+          />
+        @else
+          <x-project.points :section="$cl" :id="$sectionId('cluster')" />
+        @endif
+      @endif
+      @if ($handle === 'facilities')
+        <x-home.facilities
+          :id="$sectionId('facilities')"
+          :facilities="$s['facilities']['items']"
+          :title="$s['facilities']['title']"
+          :background="$s['facilities']['background']"
+        />
+      @endif
+      @if ($handle === 'turntable')
+        <x-project.spin-scene :section="$s['turntable']" :id="$sectionId('turntable')" />
+      @endif
+      @if ($handle === 'types')
+        @php($ty = $s['types'])
+        <x-home.type-grid :id="$sectionId('types')" :types="$ty['cards']" :heading="['title' => $ty['title'], 'intro' => null]" :background="$ty['background']">
+          {{-- Gambar potongan --}}
+          @if ($ty['heroImage'])
+            <x-slot:top>
+              <x-project.band :image="$ty['heroImage']" />
+            </x-slot:top>
+          @endif
+        </x-home.type-grid>
+      @endif
+      @if ($handle === 'availability')
+        {{-- Ketersediaan unit --}}
+        <x-home.unit-update :id="$sectionId('availability')" :units="$s['availability']['units']" :counts="$s['availability']['counts']" :heading="['title' => $s['availability']['title'], 'intro' => $s['availability']['intro']]"
+          :background="$s['availability']['background']"
+          :siteplan="$s['availability']['siteplan'] ? ['image' => $s['availability']['siteplan']['full'], 'width' => $s['availability']['siteplan']['width'] ?: 1600, 'height' => $s['availability']['siteplan']['height'] ?: 1000, 'placeholder' => false] : null"
+        />
+      @endif
+    @endforeach
   </main>
 
   @isset($s['types'])
