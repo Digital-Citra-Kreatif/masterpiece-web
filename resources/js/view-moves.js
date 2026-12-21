@@ -3,6 +3,8 @@ import { slideCards } from './tab-cards.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FPS = 30;
+const GAP = 4; // Lompatan frame maksimal
+const STALL = 4000; // Batas tunggu unduhan
 
 function viewMoves(root) {
   const { views, moves } = JSON.parse(root.dataset.viewMoves);
@@ -109,7 +111,26 @@ function viewMoves(root) {
     last = now;
     const stop = run.dir > 0 ? end : 0;
     const start = end - stop;
-    run.pos = Math.min(end, Math.max(0, run.pos + run.dir * step));
+    // Batas frame siap
+    let reach = start;
+    for (let i = start, gap = 0; i !== stop; ) {
+      i += run.dir;
+      if (list[i] !== null) {
+        gap = 0;
+        reach = i;
+      } else if (++gap > GAP) break;
+    }
+    const next = run.pos + run.dir * step;
+    const pos = Math.min(end, Math.max(0, run.dir > 0 ? Math.min(next, reach) : Math.max(next, reach)));
+    if (pos !== run.pos) run.moved = now;
+    run.pos = pos;
+    // Unduhan macet: langsung ganti
+    if (now - run.moved > STALL) {
+      paint(list[stop] || null);
+      if (!list[stop]) still(goal).then(paint, () => {});
+      settle();
+      return;
+    }
     // Lewati frame belum ada
     let i = Math.round(run.pos);
     while (!list[i] && i !== start) i -= run.dir;
@@ -161,12 +182,10 @@ function viewMoves(root) {
     const way = reduced ? null : route(at, to);
     if (!way) return jump(to);
     const list = fetchMove(way.index);
-    // Koneksi lambat: langsung ganti
-    const stop = way.dir > 0 ? list.length - 1 : 0;
-    if (!list[stop] || list.filter(Boolean).length < list.length / 4) return jump(to);
     goal = to;
     mark();
-    run = { index: way.index, list, dir: way.dir, pos: way.dir > 0 ? 0 : list.length - 1, drawn: -1 };
+    // Gerak menunggu frame
+    run = { index: way.index, list, dir: way.dir, pos: way.dir > 0 ? 0 : list.length - 1, drawn: -1, moved: performance.now() };
     play();
   }
 
@@ -205,7 +224,7 @@ function viewMoves(root) {
   const idle = () => setTimeout(() => {
     near = true;
     prepare();
-  }, 1500);
+  }, 300);
   if (document.readyState === 'complete') idle();
   else addEventListener('load', idle, { once: true });
 }
