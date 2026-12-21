@@ -12,7 +12,6 @@ function viewMoves(root) {
   const canvas = root.querySelector('[data-view-canvas]');
   const ctx = canvas.getContext('2d');
   const buttons = [...root.querySelectorAll('[data-spin-tab]')];
-  const small = innerWidth <= 760; // Frame ringan HP
   const lists = moves.map(() => null);
   let at = 0; // Sudut sekarang
   let goal = 0; // Sudut tujuan
@@ -60,12 +59,12 @@ function viewMoves(root) {
     const { frames, small: light } = moves[index];
     const end = frames.length - 1;
     lists[index] = new Array(frames.length).fill(null);
-    // Kasar ke halus
+    // Kasar ke halus, frame tengah ringan
     const level = (i) => (i === 0 || i === end ? 0 : 6 - Math.min(5, Math.log2(i & -i)));
     frames
       .map((_, i) => i)
       .sort((a, b) => level(a) - level(b) || a - b)
-      .forEach((i) => pending.push({ index, i, src: small && i > 0 && i < end ? light[i] : frames[i] }));
+      .forEach((i) => pending.push({ index, i, src: i > 0 && i < end ? light[i] : frames[i] }));
     pump();
     return lists[index];
   };
@@ -113,12 +112,13 @@ function viewMoves(root) {
     const start = end - stop;
     // Batas frame siap
     let reach = start;
+    const allowed = GAP * 2 ** Math.min(3, Math.floor((now - run.moved) / 600)); // Makin lama makin kasar
     for (let i = start, gap = 0; i !== stop; ) {
       i += run.dir;
       if (list[i] !== null) {
         gap = 0;
         reach = i;
-      } else if (++gap > GAP) break;
+      } else if (++gap > allowed) break;
     }
     const next = run.pos + run.dir * step;
     const pos = Math.min(end, Math.max(0, run.dir > 0 ? Math.min(next, reach) : Math.max(next, reach)));
