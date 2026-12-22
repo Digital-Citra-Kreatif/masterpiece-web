@@ -497,6 +497,11 @@
   }
 }
 
+/* Orbit renggang lebih pendek */
+.scene--sparse {
+  --range: 220vh;
+}
+
 /* Kolase pembuka */
 .scene .mp.mp--collage {
   --mp-h: min(56svh, (100vw - 2 * var(--gutter)) / 0.77);

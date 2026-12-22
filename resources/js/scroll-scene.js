@@ -2,9 +2,16 @@
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Ukuran sesuai layar
-const need = window.innerWidth * Math.min(devicePixelRatio || 1, 2);
-const wanted = need > 1500 ? 'xl' : need > 1100 ? 'lg' : 'sm';
-const sizeOf = (m) => (m.sizes?.[wanted] ? wanted : 'lg');
+const sizeOf = (m) => {
+  // Gambar lebar ikut tinggi layar
+  const wide = m.width / m.height > 2;
+  const cover = wide || m.count < 40 ? Math.max(window.innerWidth, (window.innerHeight * m.width) / m.height) : window.innerWidth;
+  const need = cover * Math.min(devicePixelRatio || 1, 2);
+  // HP cukup ukuran sedang
+  const heavy = wide && m.count >= 40 && window.innerWidth <= 760;
+  const wanted = need > 1500 && !heavy ? 'xl' : need > 1100 ? 'lg' : 'sm';
+  return m.sizes?.[wanted] ? wanted : 'lg';
+};
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ramp = (v, a, b) => clamp((v - a) / (b - a), 0, 1);
 // Ramp halus
@@ -200,6 +207,7 @@ async function init(root) {
   let lastTick = 0; // Waktu tick
   let override = null; // Frame dari hotspot
   let painted = 0; // Frame di canvas
+  let filled = false; // Canvas sudah terisi
   let ticking = false;
 
   // Tata letak
@@ -275,6 +283,7 @@ async function init(root) {
     const img = detail || set.frames[index];
     if (!img) return false;
     painted = index;
+    filled = true;
     const k = cam ? W / cam[2] : 1;
     const tx = cam ? W / 2 - cam[0] * k : 0;
     const ty = cam ? H / 2 - cam[1] * k : 0;
@@ -627,7 +636,7 @@ async function init(root) {
       root.style.setProperty('--v-area', areaShown > 0 ? 'visible' : 'hidden');
     }
     if (areaShown !== areaIn) requestTick();
-    if (hasIntro && !hasVideo) root.classList.toggle('is-scrub', p > 0);
+    if (hasIntro && !hasVideo) root.classList.toggle('is-scrub', p > 0 && filled);
 
     if (hasVideo && p <= 0 && mode === 'scrub' && !placeKey && override === null && Math.abs(current - offset) < 0.05) {
       // Kembalikan ke video
@@ -657,7 +666,7 @@ async function init(root) {
     if (Math.abs(goal - current) < 0.004) current = goal;
 
     const fw = showFrame(override ?? current);
-    placeMarkers(fw, areaIn > 0.3);
+    placeMarkers(fw, areaIn > 0.3 && (filled || Boolean(set.still)));
 
     if (current !== goal || !idle) requestTick();
   }

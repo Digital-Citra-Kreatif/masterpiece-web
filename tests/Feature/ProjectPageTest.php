@@ -1073,9 +1073,10 @@ test('tab 360 memuat semua tingkat kamera', function () {
         'images_top' => [$media('d1.png')],
         'images_top_2' => [$media('d2.png')],
         'images_top_3' => [$media('d3.png')],
+        'images_top_4' => [$media('d4.png')],
     ]]]);
 
-    expect($tabs[0]['high'])->toHaveCount(3)->and($tabs[0]['high'][2][0])->toContain('d3');
+    expect($tabs[0]['high'])->toHaveCount(4)->and($tabs[0]['high'][3][0])->toContain('d4');
 });
 
 test('urutan section proyek mengikuti CMS, sisa section tetap di akhir', function () {
@@ -1123,4 +1124,20 @@ test('field urutan section ada di blueprint proyek dan tipe, bisa digeser', func
         expect($field['type'])->toBe('repeater')
             ->and($field['fields'][0]['config']['options'][0]['value'])->toBe($first);
     }
+});
+
+test('field tingkat kamera kelima ada di blueprint tipe', function () {
+    (require database_path('migrations/2026_12_17_060000_add_dome_levels_and_hero_views.php'))->up();
+    $migration = require database_path('migrations/2026_12_22_090000_add_fifth_camera_level.php');
+    $migration->up();
+    $migration->up();
+    $handles = function (): array {
+        $turntable = collect(Blueprint::query()->where('handle', 'tipe')->firstOrFail()->fields)->firstWhere('handle', 'turntable');
+
+        return array_count_values(array_column(collect($turntable['fields'])->firstWhere('handle', 'tabs')['fields'], 'handle'));
+    };
+    expect($handles()['images_top_4'])->toBe(1);
+
+    $migration->down();
+    expect($handles())->not->toHaveKey('images_top_4')->toHaveKey('images_top_3');
 });

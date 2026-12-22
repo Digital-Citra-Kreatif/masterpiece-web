@@ -3,6 +3,7 @@
 import sharp from 'sharp';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { solveOrbit, step as orbitStep } from './orbit-model.mjs';
 
 const LEVELS = 4; // Tingkat piramida
 const WIN = 10; // Setengah jendela aliran
@@ -18,6 +19,8 @@ const MIN_MATCH = 0.6; // Batas korelasi
 const TEXTURE = 150; // Pola terlalu polos
 const OUTLIER = 6; // Lonjakan salah cocok (px)
 const SIGMA = 1.2; // Penghalusan (frame)
+const SPARSE = 40; // Di bawah ini orbit renggang
+const MIN_FIT = 0.6; // Batas cocok model
 const PIN = 6; // Jangkauan kunci frame awal
 
 const dir = process.argv[2];
@@ -267,6 +270,18 @@ if (cacheFile && existsSync(cacheFile)) {
   const cached = JSON.parse(readFileSync(cacheFile, 'utf8'));
   if (cached.version === MOTION && cached.count === N) motion = cached;
 }
+// Orbit renggang pakai model kamera
+const sparse = N < SPARSE;
+if (!motion && sparse) {
+  const model = await solveOrbit([...Array(N).keys()].map((i) => file('sm', i)));
+  if (process.env.TRACK_DEBUG) process.stderr.write(`model ${model.quality}\n`);
+  if (model.quality < MIN_FIT) throw new Error(`Orbit model fit too low: ${model.quality.toFixed(2)}`);
+  motion = { version: MOTION, count: N, k: 1, steps: new Array(N).fill(orbitStep(model.params, manifest.width)) };
+  if (cacheFile) {
+    mkdirSync(path.dirname(cacheFile), { recursive: true });
+    writeFileSync(cacheFile, JSON.stringify(motion));
+  }
+}
 if (!motion) {
   const frames = [];
   let W = 0;
@@ -416,6 +431,15 @@ const back = [0, ...order.slice(1).reverse()];
 const inside = ([x, y]) => x >= 0 && y >= 0 && x <= manifest.width && y <= manifest.height;
 const tracks = {};
 for (const [key, start] of Object.entries(points)) {
+  // Orbit renggang ikut model
+  if (sparse) {
+    let at = start;
+    tracks[key] = order.map((i) => {
+      if (i > 0) at = apply(steps[i - 1], at);
+      return inside(at) ? at.map((v) => Math.round(v * 10) / 10) : null;
+    });
+    continue;
+  }
   const fw = pass(start, order, (a) => steps[a]);
   const bw = pass(start, back, (a, b) => inv(steps[b]));
   // Gabung maju-mundur

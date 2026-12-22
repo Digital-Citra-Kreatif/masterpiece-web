@@ -21,11 +21,12 @@
   $zoom = ($masterplan['panel'] ?? $panel) === 'zoom';
   $base = $still ? null : rtrim(asset($scene['base']), '/').'/';
   $firstFrame = $still ? $still['src'] : $base.'lg/f_'.sprintf('%03d', $scene['startFrame'] ?? 0).'.jpg';
-  [$frameW, $frameH] = $still ? [$still['width'], $still['height']] : [1280, 720];
+  [$frameW, $frameH] = $still ? [$still['width'], $still['height']] : [$scene['width'] ?? 1280, $scene['height'] ?? 720];
+  $sparse = ! $still && ($scene['count'] ?? 0) > 0 && $scene['count'] < \App\Support\OrbitFrames::SPARSE;
 @endphp
 
 <section
-  @class(['scene', 'scene--masterplan' => $masterplan, 'scene--still' => $still])
+  @class(['scene', 'scene--masterplan' => $masterplan, 'scene--still' => $still, 'scene--sparse' => $sparse])
   data-scene
   @if ($tracks) data-tracks="{{ json_encode($tracks) }}" @endif
   @if ($zoom) data-panel="zoom" @endif

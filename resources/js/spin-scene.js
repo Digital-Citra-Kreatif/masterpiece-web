@@ -5,6 +5,7 @@ import { slideCards } from './tab-cards.js';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sets = new Map();
+const SPARSE = 30; // Di bawah ini per frame
 
 // Muat kasar dulu
 const loadOrder = (n) => {
@@ -157,7 +158,7 @@ export function spin(root) {
 
   // Posisi di antara frame
   const fraction = () => {
-    if (tab().frames.length < 2 || hurry) return 0;
+    if (tab().frames.length < SPARSE || hurry) return 0;
     const f = offset - Math.floor(offset);
     return f < 0.02 || f > 0.98 ? 0 : f;
   };
@@ -168,7 +169,7 @@ export function spin(root) {
   const prepare = (i) => {
     if (!morph || morph.busy) return;
     const total = tab().frames.length;
-    if (total < 2) return;
+    if (total < SPARSE) return;
     const pair = (a, b) => {
       if (!a || !b || a === b || morph.has(a, b)) return false;
       morph.prepare(a, b, boxOf(a), boxOf(b));

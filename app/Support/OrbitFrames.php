@@ -12,6 +12,9 @@ final class OrbitFrames
     /** Lebar tiap ukuran */
     public const SIZES = ['lg' => 1280, 'sm' => 800, 'xl' => 1920];
 
+    /** Orbit renggang di bawah ini */
+    public const SPARSE = 40;
+
     public const EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
     /** Batas isi ZIP */
@@ -43,6 +46,18 @@ final class OrbitFrames
             ->values();
 
         return $versions->isEmpty() ? null : '/storage/'.$versions->first().'/';
+    }
+
+    /**
+     * Ukuran dan jumlah frame
+     *
+     * @return array{width: int, height: int, count: int}
+     */
+    public static function info(string $base): array
+    {
+        $manifest = json_decode((string) @file_get_contents(self::directory($base).'/manifest.json'), true) ?: [];
+
+        return ['width' => (int) ($manifest['width'] ?? 1280), 'height' => (int) ($manifest['height'] ?? 720), 'count' => (int) ($manifest['count'] ?? 0)];
     }
 
     /** Folder disk frame */
@@ -78,6 +93,8 @@ final class OrbitFrames
             }
 
             $ratio = null;
+            // Frame sedikit, mutu lebih tinggi
+            $quality = count($frames) < self::SPARSE ? 92 : 82;
             foreach (array_values($frames) as $n => [$index, $name]) {
                 $contents = $archive->getFromIndex($index, self::MAX_FRAME_BYTES + 1);
                 $info = $contents === false ? false : @getimagesizefromstring($contents);
@@ -106,7 +123,7 @@ final class OrbitFrames
                     // Latar putih PNG
                     imagefill($out, 0, 0, (int) imagecolorallocate($out, 255, 255, 255));
                     imagecopyresampled($out, $image, 0, 0, 0, 0, $w, $h, $width, $height);
-                    imagejpeg($out, $disk->path(sprintf('%s/%s/f_%03d.jpg', $tmp, $size, $n)), 82);
+                    imagejpeg($out, $disk->path(sprintf('%s/%s/f_%03d.jpg', $tmp, $size, $n)), $quality);
                     unset($out);
                 }
                 unset($image);

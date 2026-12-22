@@ -3,7 +3,7 @@ import { slideCards } from './tab-cards.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FPS = 30;
-const GAP = 4; // Lompatan frame maksimal
+const MIN_MS = 1300; // Durasi transisi tersingkat
 const STALL = 4000; // Batas tunggu unduhan
 
 function viewMoves(root) {
@@ -12,6 +12,7 @@ function viewMoves(root) {
   const canvas = root.querySelector('[data-view-canvas]');
   const ctx = canvas.getContext('2d');
   const buttons = [...root.querySelectorAll('[data-spin-tab]')];
+  const phone = innerWidth <= 760;
   const lists = moves.map(() => null);
   let at = 0; // Sudut sekarang
   let goal = 0; // Sudut tujuan
@@ -59,12 +60,12 @@ function viewMoves(root) {
     const { frames, small: light } = moves[index];
     const end = frames.length - 1;
     lists[index] = new Array(frames.length).fill(null);
-    // Kasar ke halus, frame tengah ringan
+    // Kasar ke halus, HP ringan
     const level = (i) => (i === 0 || i === end ? 0 : 6 - Math.min(5, Math.log2(i & -i)));
     frames
       .map((_, i) => i)
       .sort((a, b) => level(a) - level(b) || a - b)
-      .forEach((i) => pending.push({ index, i, src: i > 0 && i < end ? light[i] : frames[i] }));
+      .forEach((i) => pending.push({ index, i, src: phone && i > 0 && i < end ? light[i] : frames[i] }));
     pump();
     return lists[index];
   };
@@ -77,7 +78,9 @@ function viewMoves(root) {
   const paint = (img) => {
     if (!img) return;
     if (canvas.hidden) {
-      Object.assign(canvas, { width: img.naturalWidth, height: img.naturalHeight, hidden: false });
+      // Kanvas ringan HP
+      const fit = phone ? Math.min(1, 800 / img.naturalWidth) : 1;
+      Object.assign(canvas, { width: Math.round(img.naturalWidth * fit), height: Math.round(img.naturalHeight * fit), hidden: false });
       ctx.drawImage(poster, 0, 0, canvas.width, canvas.height);
     }
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
@@ -106,13 +109,13 @@ function viewMoves(root) {
     if (!run || !visible) return;
     const { list } = run;
     const end = list.length - 1;
-    const step = (Math.min(now - last, 100) / 1000) * FPS * (wanted === null ? 1 : 4); // Antrean dipercepat
+    const step = (Math.min(now - last, 100) / 1000) * Math.min(FPS, (end * 1000) / MIN_MS) * (wanted === null ? 1 : 4); // Antrean dipercepat
     last = now;
     const stop = run.dir > 0 ? end : 0;
     const start = end - stop;
     // Batas frame siap
     let reach = start;
-    const allowed = GAP * 2 ** Math.min(3, Math.floor((now - run.moved) / 600)); // Makin lama makin kasar
+    const allowed = Math.min(4, Math.floor(end / 12)) * 2 ** Math.min(3, Math.floor((now - run.moved) / 600)); // Makin lama makin kasar
     for (let i = start, gap = 0; i !== stop; ) {
       i += run.dir;
       if (list[i] !== null) {

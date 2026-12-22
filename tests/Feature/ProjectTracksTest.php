@@ -1,9 +1,11 @@
 <?php
 
 use App\Jobs\TrackProjectPoints;
+use App\Support\OrbitFrames;
 use App\Support\ProjectTracks;
 use Database\Seeders\SiteContentSeeder;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Process;
@@ -182,4 +184,30 @@ test('a section with a still image from the CMS is not tracked', function () {
 
 test('a save while tracking runs still queues a new tracking job', function () {
     expect(new TrackProjectPoints(1))->toBeInstanceOf(ShouldBeUniqueUntilProcessing::class);
+});
+
+test('orbit renggang dilacak dengan model kamera dari cache gerak', function () {
+    $dir = storage_path('framework/testing/orbit-renggang-'.uniqid());
+    mkdir("{$dir}/lg", 0777, true);
+    file_put_contents("{$dir}/manifest.json", json_encode(['count' => 8, 'width' => 100, 'height' => 40, 'pattern' => '{size}/f_{n}.jpg']));
+    foreach (range(0, 7) as $n) {
+        imagejpeg(imagecreatetruecolor(100, 40), sprintf('%s/lg/f_%03d.jpg', $dir, $n));
+    }
+    // Geser 20px tiap frame
+    file_put_contents("{$dir}/gerak.json", json_encode(['version' => 1, 'count' => 8, 'k' => 1, 'steps' => array_fill(0, 8, [1, 0, 20, 0, 1, 0, 0, 0, 1])]));
+    $result = Process::path(base_path())->input(json_encode(['points' => ['a' => [10, 20]]]))
+        ->run(['node', base_path('scripts/track-points.mjs'), $dir, "{$dir}/gerak.json"]);
+    (new Filesystem)->deleteDirectory($dir);
+
+    // Keluar gambar jadi kosong
+    expect($result->errorOutput())->toBe('')
+        ->and(json_decode($result->output(), true)['a'])->toBe([[10, 20], [30, 20], [50, 20], [70, 20], [90, 20], null, null, null]);
+});
+
+test('info frame orbit dibaca dari manifest', function () {
+    Storage::fake('public');
+    Storage::disk('public')->put('orbits/entry-7/cluster/v1/manifest.json', json_encode(['count' => 19, 'width' => 1280, 'height' => 512]));
+
+    expect(OrbitFrames::info('/storage/orbits/entry-7/cluster/v1/'))->toBe(['width' => 1280, 'height' => 512, 'count' => 19])
+        ->and(OrbitFrames::info('/storage/tidak-ada/'))->toBe(['width' => 1280, 'height' => 720, 'count' => 0]);
 });

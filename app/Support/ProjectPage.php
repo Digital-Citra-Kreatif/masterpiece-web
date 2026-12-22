@@ -467,7 +467,7 @@ final class ProjectPage
     {
         $base = OrbitFrames::base($project, $section);
         if ($base !== null) {
-            return ['scene' => ['base' => $base], 'hotspots' => $scene['hotspots'], 'video' => null];
+            return ['scene' => ['base' => $base, ...OrbitFrames::info($base)], 'hotspots' => $scene['hotspots'], 'video' => null];
         }
         $image = self::image($media);
         if ($image === null) {
@@ -649,7 +649,7 @@ final class ProjectPage
                     'text' => (string) ($item['row']['description'] ?? ''),
                     'frames' => $frames->map(fn (Media $media): string => $media->url())->all(),
                     // Tingkat kamera atas
-                    'high' => collect(['images_top', 'images_top_2', 'images_top_3'])
+                    'high' => collect(['images_top', 'images_top_2', 'images_top_3', 'images_top_4'])
                         ->map(fn (string $level): array => self::sortedImages($item['row'][$level] ?? null)->map(fn (Media $media): string => $media->url())->all())
                         ->filter()
                         ->values()
