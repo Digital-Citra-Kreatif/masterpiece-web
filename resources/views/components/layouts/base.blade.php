@@ -1,5 +1,5 @@
 {{-- Kerangka halaman --}}
-@props(['title' => null, 'description' => null, 'bodyClass' => '', 'entry' => null, 'favicon' => null, 'preload' => true])
+@props(['title' => null, 'description' => null, 'bodyClass' => '', 'entry' => null, 'favicon' => null, 'preload' => true, 'preloadAlways' => false])
 
 @php
   $favicon ??= $site['favicon'];
@@ -26,10 +26,14 @@
         (() => {
           try {
             const key = 'mp-preload';
-            if (matchMedia('(prefers-reduced-motion: reduce)').matches || Date.now() - (Number(localStorage.getItem(key)) || 0) < {{ $site['preload']['hours'] }} * 3600000) return;
-            localStorage.setItem(key, String(Date.now()));
+            if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            @if (! $preloadAlways)
+              {{-- Sekali per jeda --}}
+              if (Date.now() - (Number(localStorage.getItem(key)) || 0) < {{ $site['preload']['hours'] }} * 3600000) return;
+              localStorage.setItem(key, String(Date.now()));
+            @endif
             document.documentElement.classList.add('is-preload');
-            setTimeout(() => document.documentElement.classList.remove('is-preload'), 12000); // Cadangan JS gagal
+            setTimeout(() => document.documentElement.classList.remove('is-preload'), 15000); // Cadangan JS gagal
           } catch (e) {}
         })();
       </script>

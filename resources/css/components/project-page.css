@@ -807,8 +807,14 @@ button.pj-frame:focus-visible {
 }
 
 @media (max-width: 760px) {
+  /* Gambar di atas teks */
   .scene__place-figure {
-    display: none;
+    top: calc(var(--header-stuck-h) + 16px);
+    right: var(--gutter);
+    bottom: auto;
+    left: var(--gutter);
+    width: auto;
+    aspect-ratio: 16 / 10;
   }
 }
 
