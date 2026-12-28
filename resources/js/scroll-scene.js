@@ -99,7 +99,8 @@ const restSize = (m) => {
 
 // Set frame
 const sets = new Map();
-const LANES = 8; // Unduhan bersamaan
+const LANES = [2, 8]; // Batas unduhan bersamaan
+let lanes = 4;
 const OPEN = 4; // Decode bersamaan
 const LEVELS = [16, 8, 4, 2, 1]; // Kasar ke rapat
 const level = (i) => LEVELS.find((step) => i % step === 0);
@@ -122,16 +123,21 @@ function nextJob() {
 
 function pump() {
   const urgent = [...sets.values()].some((set) => set.sharp?.busy);
-  while (active < (urgent ? 1 : LANES)) {
+  while (active < (urgent ? 1 : lanes)) {
     const job = nextJob();
     if (!job) break;
     active++;
+    const from = performance.now();
     job().finally(() => {
+      // Koneksi lambat, antrean pendek
+      const took = performance.now() - from;
+      if (took > 1000) lanes = Math.max(LANES[0], lanes - 1);
+      else if (took < 400) lanes = Math.min(LANES[1], lanes + 1);
       active--;
       pump();
     });
   }
-  if (!settled && sets.size && [...sets.values()].every((set) => set.m && set.left === 0)) {
+  if (!settled && sets.size && [...sets.values()].every((set) => set.failed || (set.m && set.left === 0))) {
     settled = true;
     lightDone();
   }
@@ -239,7 +245,7 @@ function frameSet(base, start = 0) {
         if (i < 0) return null;
         opener = false;
         waiting.delete(i);
-        return () => load(i, fine || !set.onScreen ? 'low' : 'auto').finally(() => {
+        return () => load(i, fine ? (set.onScreen ? 'auto' : 'low') : 'high').finally(() => {
           set.left--;
           if (i % LEVELS[0]) return;
           set.frameLeft--;
@@ -264,6 +270,11 @@ function frameSet(base, start = 0) {
       };
       pump();
       return set;
+    })
+    .catch((error) => {
+      set.failed = true;
+      pump();
+      throw error;
     });
   return set;
 }
