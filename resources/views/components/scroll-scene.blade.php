@@ -24,17 +24,14 @@
   [$frameW, $frameH] = $still ? [$still['width'], $still['height']] : [$scene['width'] ?? 1280, $scene['height'] ?? 720];
   // Pembuka ikut HD
   $firstSet = ! $still && isset($scene['sizes']['hd'])
-      ? collect($scene['sizes'])->sort()->map(fn (int $width, string $size): string => str_replace('/lg/', "/{$size}/", $firstFrame)." {$width}w")->implode(', ')
+      ? collect($scene['sizes'])->filter(fn (int $width): bool => $width >= 1280)->sort()->map(fn (int $width, string $size): string => str_replace('/lg/', "/{$size}/", $firstFrame)." {$width}w")->implode(', ')
       : null;
   $sparse = ! $still && ($scene['count'] ?? 0) > 0 && $scene['count'] < \App\Support\OrbitFrames::SPARSE;
 @endphp
 
-@if (! $still && ($scene['tiny'] ?? []))
-  {{-- Kerangka putaran lebih awal --}}
+@if (! $still)
+  {{-- Daftar frame lebih awal --}}
   <link rel="preload" as="fetch" href="{{ $base }}manifest.json" crossorigin="anonymous" />
-  @foreach ($scene['tiny'] as $n)
-    <link rel="preload" as="fetch" href="{{ $base }}xs/f_{{ sprintf('%03d', $n) }}.{{ $scene['ext'] }}" crossorigin="anonymous" fetchpriority="low" />
-  @endforeach
 @endif
 <section
   @class(['scene', 'scene--masterplan' => $masterplan, 'scene--still' => $still, 'scene--sparse' => $sparse])

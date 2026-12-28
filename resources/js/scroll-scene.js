@@ -100,20 +100,20 @@ const restSize = (m) => {
 // Set frame
 const sets = new Map();
 const LANES = 8; // Unduhan bersamaan
+const OPEN = 4; // Decode bersamaan
+const LEVELS = [16, 8, 4, 2, 1]; // Kasar ke rapat
+const level = (i) => LEVELS.find((step) => i % step === 0);
 let active = 0;
 let settled = false;
-
-/** Kerangka putaran lengkap */
-const framed = () => [...sets.values()].every((set) => !set.m || set.frameLeft === 0);
 
 /** Unduhan berikutnya */
 function nextJob() {
   const all = [...sets.values()].filter((set) => set.m);
   const order = [...all.filter((set) => set.onScreen), ...all.filter((set) => !set.onScreen)];
   // Kerangka semua orbit dulu
-  for (const stage of [0, 1, 2, 3]) {
+  for (const fine of [false, true]) {
     for (const set of order) {
-      const job = set.nextFrame(stage);
+      const job = set.nextFrame(fine);
       if (job) return job;
     }
   }
@@ -131,31 +131,32 @@ function pump() {
       pump();
     });
   }
-  if (!settled && sets.size && [...sets.values()].every((set) => set.m && set.miniLeft === 0)) {
+  if (!settled && sets.size && [...sets.values()].every((set) => set.m && set.left === 0)) {
     settled = true;
     lightDone();
   }
 }
 
-function frameSet(base) {
+function frameSet(base, start = 0) {
   if (sets.has(base)) return sets.get(base);
   const reach = window.innerWidth <= 760 ? 8 : 12; // Frame terbuka di sekitar
   const listeners = new Set();
-  // Kecil semua, besar di sekitar
-  const tiers = ['small', 'big'].map(() => ({ frames: [], blobs: [], opening: new Set() }));
-  const [small, big] = tiers;
+  // Hanya gambar 1280
+  const frames = [];
+  const blobs = [];
+  const opening = new Set();
   const set = {
     listeners,
     onScreen: false,
     frameLeft: Infinity, // Kerangka tersisa
-    miniLeft: Infinity,
-    frame: (i) => big.frames[i] || small.frames[i] || null,
+    left: Infinity,
+    frame: (i) => frames[i] || null,
     // Frame termuat terdekat
     nearestIndex(i) {
       const N = set.m.count;
       for (let d = 0; d < N; d++) {
-        if (set.frame((i + d) % N)) return (i + d) % N;
-        if (set.frame((i - d + N) % N)) return (i - d + N) % N;
+        if (frames[(i + d) % N]) return (i + d) % N;
+        if (frames[(i - d + N) % N]) return (i - d + N) % N;
       }
       return -1;
     },
@@ -165,86 +166,85 @@ function frameSet(base) {
     .then((r) => r.json())
     .then((m) => {
       const N = m.count;
+      set.m = m;
       const srcOf = (size, i) => base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
       const changed = (i) => listeners.forEach((fn) => fn(i));
       // Tajam saat berhenti
-      set.sharp = sharpFrames(m, (i) => srcOf(restSize(m), i), changed, pump, framed);
-      let center = 0;
+      set.sharp = sharpFrames(m, (i) => srcOf(restSize(m), i), changed, pump, () => set.frameLeft === 0);
+      let center = ((Math.round(start) % N) + N) % N;
       const distance = (i) => Math.min(Math.abs(i - center), N - Math.abs(i - center));
       const near = (i) => distance(i) <= reach;
+      // Terbuka lebih dekat
+      const closer = (i) => {
+        const held = set.nearestIndex(center);
+        return held >= 0 && distance(held) <= distance(i);
+      };
 
       // Buka gambar di latar
       const decode = () => {
-        for (const tier of tiers) {
-          while (tier.opening.size < (tier === big ? 3 : 2)) {
-            let i = -1;
-            for (let k = 0; k < N; k++) {
-              if (!tier.blobs[k] || tier.frames[k] || tier.opening.has(k) || (tier === big && !near(k))) continue;
-              if (i < 0 || distance(k) < distance(i)) i = k;
-            }
-            if (i < 0) break;
-            tier.opening.add(i);
-            createImageBitmap(tier.blobs[i])
-              .then((bitmap) => {
-                if (tier === big && !near(i)) return bitmap.close();
-                tier.frames[i] = bitmap;
-                if (distance(i) <= 6) changed();
-              })
-              .catch(() => { tier.blobs[i] = null; })
-              .finally(() => {
-                tier.opening.delete(i);
-                decode();
-              });
+        while (opening.size < OPEN) {
+          let i = -1;
+          for (let k = 0; k < N; k++) {
+            if (!blobs[k] || frames[k] || opening.has(k)) continue;
+            if (i < 0 || distance(k) < distance(i)) i = k;
           }
+          if (i < 0 || (!near(i) && (opening.size || closer(i)))) break;
+          opening.add(i);
+          createImageBitmap(blobs[i])
+            .then((bitmap) => {
+              if (!near(i) && closer(i)) return bitmap.close();
+              frames[i] = bitmap;
+              changed();
+            })
+            .catch(() => { blobs[i] = null; })
+            .finally(() => {
+              opening.delete(i);
+              decode();
+            });
         }
       };
       set.focus = (i) => {
         if (i === center) return;
         center = i;
-        big.frames.forEach((bitmap, k) => {
-          if (!bitmap || near(k)) return;
-          big.frames[k] = null;
+        const held = set.nearestIndex(center);
+        frames.forEach((bitmap, k) => {
+          if (!bitmap || near(k) || k === held) return;
+          frames[k] = null;
           bitmap.close();
         });
         decode();
       };
 
-      // Kasar ke halus
-      const order = [];
-      for (let stride = 16; stride >= 1; stride /= 2) {
-        for (let i = 0; i < N; i += stride) if (!order.includes(i)) order.push(i);
-      }
-      const load = (tier, name, i, priority) => fetch(srcOf(name, i), { priority })
+      const waiting = new Set(Array.from({ length: N }, (_, i) => i));
+      const load = (i, priority) => fetch(srcOf('lg', i), { priority })
         .then((r) => (r.ok ? r.blob() : null))
         .then((blob) => {
-          tier.blobs[i] = blob;
+          blobs[i] = blob;
           decode();
         })
         .catch(() => {});
-      const first = m.sizes?.xs ? 'xs' : m.sizes?.sm ? 'sm' : 'lg';
-      const smallOrder = [...order];
-      const bigOrder = first === 'lg' ? [] : [...order];
-      set.frameLeft = order.filter((i) => i % 4 === 0).length;
-      // Tahap: kerangka, kecil, besar terdekat, sisanya
-      set.nextFrame = (stage) => {
-        if (stage < 2) {
-          if (!smallOrder.length || (stage === 0 && smallOrder[0] % 4)) return null;
-          const i = smallOrder.shift();
-          return () => load(small, first, i, stage ? 'low' : 'auto').finally(() => {
-            set.miniLeft--;
-            if (i % 4) return;
-            set.frameLeft--;
-            if (framed()) for (const other of sets.values()) other.sharp?.resume();
-          });
+      set.frameLeft = Math.ceil(N / LEVELS[0]);
+      set.left = N;
+      let opener = true; // Frame awal dulu
+      // Kerangka dulu, lalu sisanya
+      set.nextFrame = (fine) => {
+        let i = -1;
+        if (opener) i = center;
+        else {
+          for (const k of waiting) {
+            if (!fine && k % 4) continue;
+            if (i < 0 || level(k) > level(i) || (level(k) === level(i) && distance(k) < distance(i))) i = k;
+          }
         }
-        if (!bigOrder.length) return null;
-        let at = 0;
-        if (stage === 2) {
-          bigOrder.forEach((i, k) => { if (distance(i) < distance(bigOrder[at])) at = k; });
-          if (!set.onScreen || !near(bigOrder[at])) return null;
-        }
-        const [i] = bigOrder.splice(at, 1);
-        return () => load(big, 'lg', i, 'low');
+        if (i < 0) return null;
+        opener = false;
+        waiting.delete(i);
+        return () => load(i, fine || !set.onScreen ? 'low' : 'auto').finally(() => {
+          set.left--;
+          if (i % LEVELS[0]) return;
+          set.frameLeft--;
+          if (set.frameLeft === 0) set.sharp.resume();
+        });
       };
 
       // Frame detail opsional
@@ -262,8 +262,6 @@ function frameSet(base) {
           img.src = base + m.detail.pattern.replace('{n}', String(f).padStart(3, '0'));
         }
       };
-      set.miniLeft = N;
-      set.m = m;
       pump();
       return set;
     });
@@ -358,7 +356,7 @@ async function init(root) {
     }
   }
 
-  const set = await (root.dataset.still ? stillSet(root.dataset.still) : frameSet(root.dataset.base)).ready;
+  const set = await (root.dataset.still ? stillSet(root.dataset.still) : frameSet(root.dataset.base, Number(root.dataset.start) || 0)).ready;
   const { m } = set;
   const N = m.count;
   const view = set.still ? null : createView();
@@ -499,7 +497,8 @@ async function init(root) {
     if (!img) return false;
     painted = index;
     filled = true;
-    const width = Math.min(1280, canvas.width);
+    // Resolusi asli gambar
+    const width = Math.min(m.width, Math.round(m.width * scale * dpr));
     showLive(Boolean(view && soft && !sharp && !cam && !resting && !gliding && view.show(soft, width, Math.round((width * m.height) / m.width), glass)));
     if (live) return true;
     const k = cam ? W / cam[2] : 1;
@@ -985,9 +984,9 @@ const lazy = new IntersectionObserver(
 );
 for (const s of scenes) lazy.observe(s);
 
-// Mini diunduh sejak awal
+// Frame diunduh sejak awal
 const prefetch = () => {
   if (navigator.connection?.saveData) return lightDone();
-  for (const s of scenes) if (s.dataset.base) frameSet(s.dataset.base);
+  for (const s of scenes) if (s.dataset.base) frameSet(s.dataset.base, Number(s.dataset.start) || 0);
 };
 prefetch();
