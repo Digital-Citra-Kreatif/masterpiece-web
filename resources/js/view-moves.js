@@ -12,7 +12,7 @@ function viewMoves(root) {
   const canvas = root.querySelector('[data-view-canvas]');
   const ctx = canvas.getContext('2d');
   const buttons = [...root.querySelectorAll('[data-spin-tab]')];
-  const phone = innerWidth <= 760;
+  const sharpen = innerWidth > 760; // HP cukup ringan
   const lists = moves.map(() => null);
   let at = 0; // Sudut sekarang
   let goal = 0; // Sudut tujuan
@@ -34,20 +34,28 @@ function viewMoves(root) {
   const pending = [];
   let workers = 0;
 
-  /** Rute aktif dulu */
+  /** Rute aktif dulu, HD terakhir */
   const pick = () => {
-    const k = run ? pending.findIndex((item) => item.index === run.index) : -1;
-    return pending.splice(Math.max(k, 0), 1)[0];
+    const at = (test) => pending.findIndex(test);
+    const order = [run ? at((item) => !item.sharp && item.index === run.index) : -1, at((item) => !item.sharp), run || !visible ? -1 : 0];
+    const k = order.find((n) => n >= 0) ?? -1;
+    return k < 0 ? null : pending.splice(k, 1)[0];
   };
 
   const pump = () => {
     while (workers < 6 && pending.length) {
+      const item = pick();
+      if (!item) return; // HD tunggu terlihat
+      const { index, i, src } = item;
       workers++;
-      const { index, i, src } = pick();
       load(src)
-        .catch(() => false)
+        .catch(() => lists[index][i] || false)
         .then((img) => {
           lists[index][i] = img;
+          // Versi HD menyusul
+          if (sharpen && !item.sharp && img && src !== moves[index].frames[i]) {
+            pending.push({ index, i, src: moves[index].frames[i], sharp: true });
+          }
           workers--;
           pump();
         });
@@ -60,12 +68,12 @@ function viewMoves(root) {
     const { frames, small: light } = moves[index];
     const end = frames.length - 1;
     lists[index] = new Array(frames.length).fill(null);
-    // Kasar ke halus, HP ringan
+    // Kasar ke halus, ringan dulu
     const level = (i) => (i === 0 || i === end ? 0 : 6 - Math.min(5, Math.log2(i & -i)));
     frames
       .map((_, i) => i)
       .sort((a, b) => level(a) - level(b) || a - b)
-      .forEach((i) => pending.push({ index, i, src: phone && i > 0 && i < end ? light[i] : frames[i] }));
+      .forEach((i) => pending.push({ index, i, src: i > 0 && i < end ? light[i] : frames[i] }));
     pump();
     return lists[index];
   };
@@ -100,6 +108,7 @@ function viewMoves(root) {
     wanted = null;
     mark();
     if (next !== null && next !== at) go(next);
+    pump();
   };
 
   const tick = (now) => {
@@ -213,6 +222,7 @@ function viewMoves(root) {
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     if (visible && run) play();
+    pump();
   }).observe(root);
   // Unduh sebelum terlihat
   new IntersectionObserver(([entry]) => {

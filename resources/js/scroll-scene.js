@@ -11,8 +11,8 @@ const sizeOf = (m) => {
   const need = cover * Math.min(devicePixelRatio || 1, 2);
   // HP cukup ukuran sedang
   const heavy = wide && m.count >= 40 && window.innerWidth <= 760;
-  // Orbit HD: dasar sedang
-  if (m.sizes?.hd) return window.innerWidth <= 760 || coverOf(m) <= 1280 ? 'lg' : 'xl';
+  // Bergerak pakai ringan
+  if (m.sizes?.hd || m.sizes?.xl) return 'lg';
   const wanted = need > 1500 && !heavy ? 'xl' : need > 1100 ? 'lg' : 'sm';
   return m.sizes?.[wanted] ? wanted : 'lg';
 };
@@ -26,65 +26,80 @@ const smooth = (v, a, b) => {
 
 import { release, resume } from './video-hold.js';
 
-// Frame HD sekitar posisi
-const AHEAD = 5;
-const KEEP = 8;
+// HD saat berhenti
+const REST_MS = 120; // Jeda sebelum unduh
+const KEEP = 6; // HD tersimpan
+const FADE_MS = 220; // Pudar ke HD
 
-function sharpFrames(m, srcOf, changed) {
+function sharpFrames(m, srcOf, changed, idle) {
   const N = m.count;
   const bitmaps = new Map();
-  const blobs = new Map();
-  const busy = new Set();
-  const failed = new Set();
-  let center = 0;
-  const distance = (i) => Math.min(Math.abs(i - center), N - Math.abs(i - center));
+  let queue = [];
+  let job = null; // Unduhan berjalan
+  let timer = 0;
 
-  const blob = (i) => {
-    if (!blobs.has(i)) {
-      blobs.set(i, fetch(srcOf(i)).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(r.status)))));
-    }
-    return blobs.get(i);
-  };
-
-  const fill = () => {
-    for (const [i, bitmap] of bitmaps) {
-      if (distance(i) <= KEEP) continue;
-      bitmap.close();
-      bitmaps.delete(i);
-    }
-    for (let d = 0; d <= AHEAD; d++) {
-      for (const i of [(center + d) % N, (center - d + N) % N]) {
-        if (busy.size >= 3) return;
-        if (bitmaps.has(i) || busy.has(i) || failed.has(i)) continue;
-        busy.add(i);
-        blob(i)
-          .then((b) => createImageBitmap(b))
-          .then((bitmap) => {
-            if (distance(i) > KEEP) return bitmap.close();
-            bitmaps.set(i, bitmap);
-            if (i === center) changed();
-          })
-          .catch(() => failed.add(i))
-          .finally(() => {
-            busy.delete(i);
-            fill();
-          });
-      }
-    }
+  const next = () => {
+    if (job) return;
+    const i = queue.shift();
+    if (i === undefined) return;
+    if (bitmaps.has(i)) return next();
+    const mine = { i, stop: new AbortController() };
+    job = mine;
+    fetch(srcOf(i), { signal: mine.stop.signal, priority: 'high' })
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(r.status))))
+      .then((b) => createImageBitmap(b))
+      .then((bitmap) => {
+        bitmaps.set(i, bitmap);
+        if (bitmaps.size > KEEP) {
+          const [old] = bitmaps.keys();
+          bitmaps.get(old).close();
+          bitmaps.delete(old);
+        }
+        changed(i);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (job !== mine) return;
+        job = null;
+        next();
+        idle();
+      });
   };
 
   return {
-    at(i) {
-      center = i;
-      fill();
-      return bitmaps.get(i);
+    get busy() { return Boolean(job); },
+    at: (i) => bitmaps.get(i),
+    /** Berhenti di frame */
+    rest(i) {
+      clearTimeout(timer);
+      const kept = bitmaps.get(i);
+      if (kept) {
+        // Segarkan urutan
+        bitmaps.delete(i);
+        bitmaps.set(i, kept);
+      }
+      timer = setTimeout(() => {
+        queue = [i, (i + 1) % N, (i - 1 + N) % N];
+        if (job && !queue.includes(job.i)) {
+          job.stop.abort();
+          job = null;
+        }
+        next();
+      }, REST_MS);
     },
-    // Unduh sisanya
-    async rest() {
-      for (let i = 0; i < N; i++) await blob(i).catch(() => {});
+    /** Bergerak lagi */
+    move() {
+      clearTimeout(timer);
+      queue = [];
     },
   };
 }
+
+// Ukuran saat diam
+const restSize = (m) => {
+  if (coverOf(m) <= 1400) return null;
+  return m.sizes?.hd && window.innerWidth > 760 && coverOf(m) > 1920 ? 'hd' : m.sizes?.xl ? 'xl' : null;
+};
 
 // Set frame
 const sets = new Map();
@@ -104,29 +119,75 @@ function frameSet(base) {
         for (let stride = 16; stride >= 1; stride /= 2) {
           for (let i = 0; i < N; i += stride) if (!order.includes(i)) order.push(i);
         }
-        let next = 0;
         const srcOf = (size, i) => base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
-        // Tajam di layar besar
-        if (m.sizes?.hd && window.innerWidth > 760 && coverOf(m) > 1920) {
-          set.sharp = sharpFrames(m, (i) => srcOf('hd', i), () => listeners.forEach((fn) => fn()));
-        }
-        let left = N;
-        const loadOne = () => {
-          if (next >= order.length) return;
-          const i = order[next++];
-          const img = new Image();
-          img.decoding = 'async';
-          // Decode luar thread
-          img.onload = () => img.decode().catch(() => {}).then(() => {
-            set.frames[i] = img;
-            listeners.forEach((fn) => fn());
-            if (--left === 0) set.sharp?.rest();
-            loadOne();
-          });
-          img.onerror = loadOne;
-          img.src = srcOf(sizeOf(m), i);
+        // Tajam saat berhenti
+        const rest = restSize(m);
+        if (rest) set.sharp = sharpFrames(m, (i) => srcOf(rest, i), (i) => listeners.forEach((fn) => fn(i)), () => fill());
+        // Buka gambar di latar
+        const phone = window.innerWidth <= 760;
+        const [reach, anchor] = phone ? [6, 16] : [12, 8];
+        const blobs = new Array(N).fill(null);
+        const busy = new Set();
+        let center = 0;
+        const distance = (i) => Math.min(Math.abs(i - center), N - Math.abs(i - center));
+        const wanted = (i) => i % anchor === 0 || distance(i) <= reach;
+        const decode = () => {
+          while (busy.size < 3) {
+            let best = -1;
+            for (let i = 0; i < N; i++) {
+              if (!blobs[i] || set.frames[i] || busy.has(i) || !wanted(i)) continue;
+              if (best < 0 || distance(i) < distance(best)) best = i;
+            }
+            if (best < 0) return;
+            const i = best;
+            busy.add(i);
+            createImageBitmap(blobs[i])
+              .then((bitmap) => {
+                if (!wanted(i)) return bitmap.close();
+                const seen = set.frames[center]; // Posisi sudah tampil
+                set.frames[i] = bitmap;
+                if (!seen) listeners.forEach((fn) => fn());
+              })
+              .catch(() => { blobs[i] = null; })
+              .finally(() => {
+                busy.delete(i);
+                decode();
+              });
+          }
         };
-        for (let k = 0; k < 6; k++) loadOne();
+        set.focus = (i) => {
+          if (i === center) return;
+          center = i;
+          set.frames.forEach((bitmap, k) => {
+            if (!bitmap || wanted(k)) return;
+            set.frames[k] = null;
+            bitmap.close();
+          });
+          decode();
+        };
+        let next = 0;
+        let running = 0;
+        const size = sizeOf(m);
+        const loadOne = () => {
+          const i = order[next++];
+          running++;
+          fetch(srcOf(size, i), { priority: 'low' })
+            .then((r) => (r.ok ? r.blob() : null))
+            .then((blob) => {
+              blobs[i] = blob;
+              decode();
+            })
+            .catch(() => {})
+            .finally(() => {
+              running--;
+              fill();
+            });
+        };
+        // HD didahulukan
+        const fill = () => {
+          while (next < order.length && running < (set.sharp?.busy ? 1 : 6)) loadOne();
+        };
+        fill();
         // Frame detail opsional
         set.detail = new Map();
         set.loadDetail = () => {
@@ -279,6 +340,10 @@ async function init(root) {
   let override = null; // Frame dari hotspot
   let painted = 0; // Frame di canvas
   let filled = false; // Canvas sudah terisi
+  let resting = false; // Orbit berhenti
+  let restingAt = -1; // Frame berhenti
+  let sharpIndex = -1; // Frame HD tampil
+  let sharpFrom = 0; // Mulai pudar HD
   let ticking = false;
 
   // Tata letak
@@ -349,10 +414,18 @@ async function init(root) {
     const t = fw - Math.floor(fw);
     const near = Math.round(fw) % N;
     const whole = t < 0.01 || t > 0.99;
+    set.focus?.(near);
     const detail = cam && whole && !gliding && set.detail?.get(near);
-    const sharp = detail || set.sharp?.at(near);
+    const sharp = detail || (resting && !gliding && set.sharp?.at(near));
+    if (!sharp) sharpIndex = -1;
+    else if (sharpIndex !== near) {
+      sharpIndex = near;
+      sharpFrom = performance.now();
+    }
     const index = sharp || set.frames[near] ? near : set.nearestIndex(near);
-    const img = sharp || set.frames[index];
+    const soft = set.frames[index];
+    const fade = sharp && soft && !reduced ? clamp((performance.now() - sharpFrom) / FADE_MS, 0, 1) : 1;
+    const img = sharp && fade === 1 ? sharp : soft || sharp;
     if (!img) return false;
     painted = index;
     filled = true;
@@ -370,6 +443,17 @@ async function init(root) {
       return true;
     }
     ctx.drawImage(img, ox, oy, dw, dh);
+    // Pudar ke HD
+    if (sharp && fade < 1) {
+      ctx.globalAlpha = fade;
+      ctx.drawImage(sharp, ox, oy, dw, dh);
+      ctx.globalAlpha = 1;
+      requestAnimationFrame(() => {
+        if (sharpIndex !== near || gliding) return;
+        drawn = NaN;
+        requestTick();
+      });
+    }
     // Campur frame berikut
     const base = Math.floor(fw) % N;
     const next = set.frames[(base + 1) % N];
@@ -499,6 +583,7 @@ async function init(root) {
       drawn = NaN; // Paksa redraw
       if (t >= 1) gliding = false; // Frame akhir tajam
       showFrame(override);
+      if (t >= 1) requestTick();
     });
     return { done, ms };
   }
@@ -737,6 +822,18 @@ async function init(root) {
     current = reduced ? goal : current + (goal - current) * catchUp;
     if (Math.abs(goal - current) < 0.004) current = goal;
 
+    // Diam jadi HD
+    const frameOf = (f) => Math.round(((f % N) + N) % N) % N;
+    const still = idle && !gliding && frameOf(goal) === frameOf(current) ? frameOf(override ?? current) : -1;
+    if (still !== restingAt) {
+      restingAt = still;
+      if (still < 0) set.sharp?.move();
+      else {
+        set.sharp?.rest(still);
+        drawn = NaN; // HD tersimpan langsung tampil
+      }
+    }
+    resting = still >= 0;
     const fw = showFrame(override ?? current);
     placeMarkers(fw, areaIn > 0.3 && (filled || Boolean(set.still)));
 
@@ -768,8 +865,9 @@ async function init(root) {
   }
 
   // Frame lebih tajam
-  set.listeners.add(() => {
+  set.listeners.add((i) => {
     warmUp();
+    if (i !== undefined && i !== shownIndex) return; // HD frame lain
     if (mode === 'scrub') {
       drawn = NaN;
       requestTick();

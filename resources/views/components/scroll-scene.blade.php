@@ -20,7 +20,7 @@
   ])->values();
   $zoom = ($masterplan['panel'] ?? $panel) === 'zoom';
   $base = $still ? null : rtrim(asset($scene['base']), '/').'/';
-  $firstFrame = $still ? $still['src'] : $base.'lg/f_'.sprintf('%03d', $scene['startFrame'] ?? 0).'.jpg';
+  $firstFrame = $still ? $still['src'] : $base.'lg/f_'.sprintf('%03d', $scene['startFrame'] ?? 0).'.'.($scene['ext'] ?? 'jpg');
   [$frameW, $frameH] = $still ? [$still['width'], $still['height']] : [$scene['width'] ?? 1280, $scene['height'] ?? 720];
   // Pembuka ikut HD
   $firstSet = ! $still && isset($scene['sizes']['hd'])

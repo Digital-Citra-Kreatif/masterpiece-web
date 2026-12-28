@@ -208,6 +208,6 @@ test('info frame orbit dibaca dari manifest', function () {
     Storage::fake('public');
     Storage::disk('public')->put('orbits/entry-7/cluster/v1/manifest.json', json_encode(['count' => 19, 'width' => 1280, 'height' => 512]));
 
-    expect(OrbitFrames::info('/storage/orbits/entry-7/cluster/v1/'))->toBe(['width' => 1280, 'height' => 512, 'count' => 19])
-        ->and(OrbitFrames::info('/storage/tidak-ada/'))->toBe(['width' => 1280, 'height' => 720, 'count' => 0]);
+    expect(OrbitFrames::info('/storage/orbits/entry-7/cluster/v1/'))->toBe(['width' => 1280, 'height' => 512, 'count' => 19, 'ext' => 'jpg'])
+        ->and(OrbitFrames::info('/storage/tidak-ada/'))->toBe(['width' => 1280, 'height' => 720, 'count' => 0, 'ext' => 'jpg']);
 });

@@ -54,7 +54,7 @@ final class OrbitFrames
     /**
      * Ukuran dan jumlah frame
      *
-     * @return array{width: int, height: int, count: int, sizes?: array<string, int>}
+     * @return array{width: int, height: int, count: int, ext: string, sizes?: array<string, int>}
      */
     public static function info(string $base): array
     {
@@ -64,6 +64,7 @@ final class OrbitFrames
             'width' => (int) ($manifest['width'] ?? 1280),
             'height' => (int) ($manifest['height'] ?? 720),
             'count' => (int) ($manifest['count'] ?? 0),
+            'ext' => pathinfo((string) ($manifest['pattern'] ?? ''), PATHINFO_EXTENSION) ?: 'jpg',
             ...(isset($manifest['sizes']['hd']) ? ['sizes' => $manifest['sizes']] : []),
         ];
     }
@@ -99,7 +100,7 @@ final class OrbitFrames
             $ratio = null;
             $sizes = self::SIZES;
             // Frame sedikit, mutu lebih tinggi
-            $quality = count($frames) < self::SPARSE ? 92 : 82;
+            $quality = count($frames) < self::SPARSE ? 90 : 78;
             foreach (array_values($frames) as $n => [$index, $name]) {
                 $contents = $archive->getFromIndex($index, self::MAX_FRAME_BYTES + 1);
                 $info = $contents === false ? false : @getimagesizefromstring($contents);
@@ -137,7 +138,7 @@ final class OrbitFrames
                     // Latar putih PNG
                     imagefill($out, 0, 0, (int) imagecolorallocate($out, 255, 255, 255));
                     imagecopyresampled($out, $image, 0, 0, 0, 0, $w, $h, $width, $height);
-                    imagejpeg($out, $disk->path(sprintf('%s/%s/f_%03d.jpg', $tmp, $size, $n)), $size === 'hd' ? 92 : $quality);
+                    imagewebp($out, $disk->path(sprintf('%s/%s/f_%03d.webp', $tmp, $size, $n)), in_array($size, ['hd', 'xl'], true) ? max(84, $quality) : $quality);
                     unset($out);
                 }
                 unset($image);
@@ -148,7 +149,7 @@ final class OrbitFrames
                 'width' => self::SIZES['lg'],
                 'height' => (int) round(self::SIZES['lg'] * $ratio),
                 'sizes' => $sizes,
-                'pattern' => '{size}/f_{n}.jpg',
+                'pattern' => '{size}/f_{n}.webp',
                 'step' => 1,
                 'hotspots' => (object) [],
             ]));
