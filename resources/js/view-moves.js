@@ -77,11 +77,9 @@ function viewMoves(root) {
 
   const paint = (img) => {
     if (!img) return;
-    if (canvas.hidden) {
-      // Kanvas ringan HP
-      const fit = phone ? Math.min(1, 800 / img.naturalWidth) : 1;
-      Object.assign(canvas, { width: Math.round(img.naturalWidth * fit), height: Math.round(img.naturalHeight * fit), hidden: false });
-      ctx.drawImage(poster, 0, 0, canvas.width, canvas.height);
+    // Kanvas ikut resolusi gambar
+    if (canvas.hidden || canvas.width !== img.naturalWidth) {
+      Object.assign(canvas, { width: img.naturalWidth, height: img.naturalHeight, hidden: false });
     }
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   };

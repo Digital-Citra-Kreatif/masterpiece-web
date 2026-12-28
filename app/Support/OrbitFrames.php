@@ -12,6 +12,9 @@ final class OrbitFrames
     /** Lebar tiap ukuran */
     public const SIZES = ['lg' => 1280, 'sm' => 800, 'xl' => 1920];
 
+    /** Ukuran layar besar */
+    public const HD = 2560;
+
     /** Orbit renggang di bawah ini */
     public const SPARSE = 40;
 
@@ -51,13 +54,18 @@ final class OrbitFrames
     /**
      * Ukuran dan jumlah frame
      *
-     * @return array{width: int, height: int, count: int}
+     * @return array{width: int, height: int, count: int, sizes?: array<string, int>}
      */
     public static function info(string $base): array
     {
         $manifest = json_decode((string) @file_get_contents(self::directory($base).'/manifest.json'), true) ?: [];
 
-        return ['width' => (int) ($manifest['width'] ?? 1280), 'height' => (int) ($manifest['height'] ?? 720), 'count' => (int) ($manifest['count'] ?? 0)];
+        return [
+            'width' => (int) ($manifest['width'] ?? 1280),
+            'height' => (int) ($manifest['height'] ?? 720),
+            'count' => (int) ($manifest['count'] ?? 0),
+            ...(isset($manifest['sizes']['hd']) ? ['sizes' => $manifest['sizes']] : []),
+        ];
     }
 
     /** Folder disk frame */
@@ -88,11 +96,8 @@ final class OrbitFrames
 
         try {
             $frames = self::frames($archive);
-            foreach (array_keys(self::SIZES) as $size) {
-                $disk->makeDirectory("{$tmp}/{$size}");
-            }
-
             $ratio = null;
+            $sizes = self::SIZES;
             // Frame sedikit, mutu lebih tinggi
             $quality = count($frames) < self::SPARSE ? 92 : 82;
             foreach (array_values($frames) as $n => [$index, $name]) {
@@ -106,7 +111,16 @@ final class OrbitFrames
                     throw new RuntimeException("Frame {$name} terlalu besar (maks ".self::MAX_SIDE.' px per sisi).');
                 }
                 // Semua frame seukuran
-                $ratio ??= $height / $width;
+                if ($ratio === null) {
+                    $ratio = $height / $width;
+                    // HD bila sumber besar
+                    if ($width > self::SIZES['xl']) {
+                        $sizes['hd'] = min($width, self::HD);
+                    }
+                    foreach (array_keys($sizes) as $size) {
+                        $disk->makeDirectory("{$tmp}/{$size}");
+                    }
+                }
                 if (abs($height / $width - $ratio) > 0.01) {
                     throw new RuntimeException("Frame {$name} berbeda ukuran dari frame pertama. Semua frame harus berukuran sama.");
                 }
@@ -115,7 +129,7 @@ final class OrbitFrames
                 if ($image === false) {
                     throw new RuntimeException("Frame {$name} tidak bisa dibaca sebagai gambar.");
                 }
-                foreach (self::SIZES as $size => $w) {
+                foreach ($sizes as $size => $w) {
                     // Tanpa perbesar sumber
                     $w = min($w, max($width, self::SIZES['lg']));
                     $h = (int) round($w * $ratio);
@@ -123,7 +137,7 @@ final class OrbitFrames
                     // Latar putih PNG
                     imagefill($out, 0, 0, (int) imagecolorallocate($out, 255, 255, 255));
                     imagecopyresampled($out, $image, 0, 0, 0, 0, $w, $h, $width, $height);
-                    imagejpeg($out, $disk->path(sprintf('%s/%s/f_%03d.jpg', $tmp, $size, $n)), $quality);
+                    imagejpeg($out, $disk->path(sprintf('%s/%s/f_%03d.jpg', $tmp, $size, $n)), $size === 'hd' ? 92 : $quality);
                     unset($out);
                 }
                 unset($image);
@@ -133,7 +147,7 @@ final class OrbitFrames
                 'count' => count($frames),
                 'width' => self::SIZES['lg'],
                 'height' => (int) round(self::SIZES['lg'] * $ratio),
-                'sizes' => self::SIZES,
+                'sizes' => $sizes,
                 'pattern' => '{size}/f_{n}.jpg',
                 'step' => 1,
                 'hotspots' => (object) [],

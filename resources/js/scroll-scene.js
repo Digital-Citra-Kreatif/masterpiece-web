@@ -1,6 +1,8 @@
 // Scene scroll
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Lebar gambar di layar
+const coverOf = (m) => Math.max(window.innerWidth, (window.innerHeight * m.width) / m.height) * Math.min(devicePixelRatio || 1, 2);
 // Ukuran sesuai layar
 const sizeOf = (m) => {
   // Gambar lebar ikut tinggi layar
@@ -9,6 +11,8 @@ const sizeOf = (m) => {
   const need = cover * Math.min(devicePixelRatio || 1, 2);
   // HP cukup ukuran sedang
   const heavy = wide && m.count >= 40 && window.innerWidth <= 760;
+  // Orbit HD: dasar sedang
+  if (m.sizes?.hd) return window.innerWidth <= 760 || coverOf(m) <= 1280 ? 'lg' : 'xl';
   const wanted = need > 1500 && !heavy ? 'xl' : need > 1100 ? 'lg' : 'sm';
   return m.sizes?.[wanted] ? wanted : 'lg';
 };
@@ -21,6 +25,66 @@ const smooth = (v, a, b) => {
 };
 
 import { release, resume } from './video-hold.js';
+
+// Frame HD sekitar posisi
+const AHEAD = 5;
+const KEEP = 8;
+
+function sharpFrames(m, srcOf, changed) {
+  const N = m.count;
+  const bitmaps = new Map();
+  const blobs = new Map();
+  const busy = new Set();
+  const failed = new Set();
+  let center = 0;
+  const distance = (i) => Math.min(Math.abs(i - center), N - Math.abs(i - center));
+
+  const blob = (i) => {
+    if (!blobs.has(i)) {
+      blobs.set(i, fetch(srcOf(i)).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(r.status)))));
+    }
+    return blobs.get(i);
+  };
+
+  const fill = () => {
+    for (const [i, bitmap] of bitmaps) {
+      if (distance(i) <= KEEP) continue;
+      bitmap.close();
+      bitmaps.delete(i);
+    }
+    for (let d = 0; d <= AHEAD; d++) {
+      for (const i of [(center + d) % N, (center - d + N) % N]) {
+        if (busy.size >= 3) return;
+        if (bitmaps.has(i) || busy.has(i) || failed.has(i)) continue;
+        busy.add(i);
+        blob(i)
+          .then((b) => createImageBitmap(b))
+          .then((bitmap) => {
+            if (distance(i) > KEEP) return bitmap.close();
+            bitmaps.set(i, bitmap);
+            if (i === center) changed();
+          })
+          .catch(() => failed.add(i))
+          .finally(() => {
+            busy.delete(i);
+            fill();
+          });
+      }
+    }
+  };
+
+  return {
+    at(i) {
+      center = i;
+      fill();
+      return bitmaps.get(i);
+    },
+    // Unduh sisanya
+    async rest() {
+      for (let i = 0; i < N; i++) await blob(i).catch(() => {});
+    },
+  };
+}
 
 // Set frame
 const sets = new Map();
@@ -41,6 +105,12 @@ function frameSet(base) {
           for (let i = 0; i < N; i += stride) if (!order.includes(i)) order.push(i);
         }
         let next = 0;
+        const srcOf = (size, i) => base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
+        // Tajam di layar besar
+        if (m.sizes?.hd && window.innerWidth > 760 && coverOf(m) > 1920) {
+          set.sharp = sharpFrames(m, (i) => srcOf('hd', i), () => listeners.forEach((fn) => fn()));
+        }
+        let left = N;
         const loadOne = () => {
           if (next >= order.length) return;
           const i = order[next++];
@@ -50,10 +120,11 @@ function frameSet(base) {
           img.onload = () => img.decode().catch(() => {}).then(() => {
             set.frames[i] = img;
             listeners.forEach((fn) => fn());
+            if (--left === 0) set.sharp?.rest();
             loadOne();
           });
           img.onerror = loadOne;
-          img.src = base + m.pattern.replace('{size}', sizeOf(m)).replace('{n}', String(i).padStart(3, '0'));
+          img.src = srcOf(sizeOf(m), i);
         };
         for (let k = 0; k < 6; k++) loadOne();
         // Frame detail opsional
@@ -279,8 +350,9 @@ async function init(root) {
     const near = Math.round(fw) % N;
     const whole = t < 0.01 || t > 0.99;
     const detail = cam && whole && !gliding && set.detail?.get(near);
-    const index = detail || set.frames[near] ? near : set.nearestIndex(near);
-    const img = detail || set.frames[index];
+    const sharp = detail || set.sharp?.at(near);
+    const index = sharp || set.frames[near] ? near : set.nearestIndex(near);
+    const img = sharp || set.frames[index];
     if (!img) return false;
     painted = index;
     filled = true;

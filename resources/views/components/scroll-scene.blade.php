@@ -22,6 +22,10 @@
   $base = $still ? null : rtrim(asset($scene['base']), '/').'/';
   $firstFrame = $still ? $still['src'] : $base.'lg/f_'.sprintf('%03d', $scene['startFrame'] ?? 0).'.jpg';
   [$frameW, $frameH] = $still ? [$still['width'], $still['height']] : [$scene['width'] ?? 1280, $scene['height'] ?? 720];
+  // Pembuka ikut HD
+  $firstSet = ! $still && isset($scene['sizes']['hd'])
+      ? collect($scene['sizes'])->sort()->map(fn (int $width, string $size): string => str_replace('/lg/', "/{$size}/", $firstFrame)." {$width}w")->implode(', ')
+      : null;
   $sparse = ! $still && ($scene['count'] ?? 0) > 0 && $scene['count'] < \App\Support\OrbitFrames::SPARSE;
 @endphp
 
@@ -94,7 +98,7 @@
               aria-hidden="true"
             ></video>
           @else
-            <img class="mp__img" src="{{ $firstFrame }}" alt="" width="{{ $frameW }}" height="{{ $frameH }}" data-mp-img data-w="{{ $frameW }}" data-h="{{ $frameH }}" />
+            <img class="mp__img" src="{{ $firstFrame }}" @if ($firstSet) srcset="{{ $firstSet }}" sizes="max(100vw, {{ round($frameW / $frameH * 100, 2) }}vh)" @endif alt="" width="{{ $frameW }}" height="{{ $frameH }}" data-mp-img data-w="{{ $frameW }}" data-h="{{ $frameH }}" />
           @endif
         </div>
         @if ($tiles !== [])
