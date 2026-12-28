@@ -111,10 +111,10 @@ let settled = false;
 function nextJob() {
   const all = [...sets.values()].filter((set) => set.m);
   const order = [...all.filter((set) => set.onScreen), ...all.filter((set) => !set.onScreen)];
-  // Kerangka semua orbit dulu
-  for (const fine of [false, true]) {
+  // Kasar semua orbit dulu
+  for (const least of [16, 8, 4, 1]) {
     for (const set of order) {
-      const job = set.nextFrame(fine);
+      const job = set.nextFrame(least);
       if (job) return job;
     }
   }
@@ -232,20 +232,20 @@ function frameSet(base, start = 0) {
       set.frameLeft = Math.ceil(N / LEVELS[0]);
       set.left = N;
       let opener = true; // Frame awal dulu
-      // Kerangka dulu, lalu sisanya
-      set.nextFrame = (fine) => {
+      // Tingkat kasar dulu
+      set.nextFrame = (least) => {
         let i = -1;
         if (opener) i = center;
         else {
           for (const k of waiting) {
-            if (!fine && k % 4) continue;
+            if (level(k) < least) continue;
             if (i < 0 || level(k) > level(i) || (level(k) === level(i) && distance(k) < distance(i))) i = k;
           }
         }
         if (i < 0) return null;
         opener = false;
         waiting.delete(i);
-        return () => load(i, fine ? (set.onScreen ? 'auto' : 'low') : 'high').finally(() => {
+        return () => load(i, least > 1 ? 'high' : set.onScreen ? 'auto' : 'low').finally(() => {
           set.left--;
           if (i % LEVELS[0]) return;
           set.frameLeft--;

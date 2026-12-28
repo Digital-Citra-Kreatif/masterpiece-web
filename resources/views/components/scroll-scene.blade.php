@@ -102,7 +102,7 @@
               aria-hidden="true"
             ></video>
           @else
-            <img class="mp__img" src="{{ $firstFrame }}" @if ($firstSet) srcset="{{ $firstSet }}" sizes="max(100vw, {{ round($frameW / $frameH * 100, 2) }}vh)" @endif alt="" width="{{ $frameW }}" height="{{ $frameH }}" data-mp-img data-w="{{ $frameW }}" data-h="{{ $frameH }}" />
+            <img class="mp__img" src="{{ $firstFrame }}" @if ($firstSet) srcset="{{ $firstSet }}" sizes="max(100vw, {{ floor($frameW / $frameH * 1000) / 10 }}vh)" @endif alt="" width="{{ $frameW }}" height="{{ $frameH }}" data-mp-img data-w="{{ $frameW }}" data-h="{{ $frameH }}" />
           @endif
         </div>
         @if ($tiles !== [])
