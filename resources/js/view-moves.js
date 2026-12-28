@@ -1,4 +1,5 @@
 // Tab berpindah sudut
+import { lightReady } from './load-order.js';
 import { slideCards } from './tab-cards.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -231,11 +232,11 @@ function viewMoves(root) {
   }, { rootMargin: '100% 0px' }).observe(root);
   // Gambar tab sejak awal
   if (!reduced) views.forEach((_, k) => still(k));
-  // Unduh setelah halaman siap
-  const idle = () => setTimeout(() => {
+  // Unduh setelah orbit ringan
+  const idle = () => lightReady.then(() => {
     near = true;
     prepare();
-  }, 300);
+  });
   if (document.readyState === 'complete') idle();
   else addEventListener('load', idle, { once: true });
 }

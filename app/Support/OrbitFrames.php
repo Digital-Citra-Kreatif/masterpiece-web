@@ -10,7 +10,7 @@ use ZipArchive;
 final class OrbitFrames
 {
     /** Lebar tiap ukuran */
-    public const SIZES = ['lg' => 1280, 'sm' => 800, 'xl' => 1920];
+    public const SIZES = ['lg' => 1280, 'sm' => 960, 'xl' => 1920];
 
     /** Ukuran layar besar */
     public const HD = 2560;
@@ -138,7 +138,11 @@ final class OrbitFrames
                     // Latar putih PNG
                     imagefill($out, 0, 0, (int) imagecolorallocate($out, 255, 255, 255));
                     imagecopyresampled($out, $image, 0, 0, 0, 0, $w, $h, $width, $height);
-                    imagewebp($out, $disk->path(sprintf('%s/%s/f_%03d.webp', $tmp, $size, $n)), in_array($size, ['hd', 'xl'], true) ? max(84, $quality) : $quality);
+                    imagewebp($out, $disk->path(sprintf('%s/%s/f_%03d.webp', $tmp, $size, $n)), match ($size) {
+                        'hd', 'xl' => max(84, $quality),
+                        'sm' => 50, // Hanya saat bergerak
+                        default => $quality,
+                    });
                     unset($out);
                 }
                 unset($image);

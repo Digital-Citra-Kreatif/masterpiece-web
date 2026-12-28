@@ -103,6 +103,7 @@ final class ProjectPage
             if (isset($sections[$handle]['scene']) && ! isset($sections[$handle]['scene']['scene']['still'])) {
                 $placed = ProjectTracks::placed($sections[$handle]['points'], $handle);
                 $sections[$handle]['scene']['tracks'] = ProjectTracks::for($entry->entry_id, $handle, $placed, (string) $entry->slug);
+                $sections[$handle]['scene']['motion'] = ProjectTracks::steps($entry->entry_id, $handle);
             }
         }
 

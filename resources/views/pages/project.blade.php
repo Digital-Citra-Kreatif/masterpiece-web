@@ -40,6 +40,7 @@
             :scene="$mp['scene']['scene']"
             :hotspots="$mp['scene']['hotspots']"
             :tracks="$mp['scene']['tracks'] ?? null"
+            :motion="$mp['scene']['motion'] ?? null"
             :masterplan="['title' => $mp['title'], 'text' => $mp['intro'], 'video' => $mp['scene']['video'] ?? null, 'panel' => 'zoom', 'collage' => $mp['collage']]"
             :marker="$marker"
           />
@@ -60,6 +61,7 @@
             :scene="$cl['scene']['scene']"
             :hotspots="$cl['scene']['hotspots']"
             :tracks="$cl['scene']['tracks'] ?? null"
+            :motion="$cl['scene']['motion'] ?? null"
             :marker="$marker"
             panel="zoom"
             transition="fade"

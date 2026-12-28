@@ -3,19 +3,6 @@
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Lebar gambar di layar
 const coverOf = (m) => Math.max(window.innerWidth, (window.innerHeight * m.width) / m.height) * Math.min(devicePixelRatio || 1, 2);
-// Ukuran sesuai layar
-const sizeOf = (m) => {
-  // Gambar lebar ikut tinggi layar
-  const wide = m.width / m.height > 2;
-  const cover = wide || m.count < 40 ? Math.max(window.innerWidth, (window.innerHeight * m.width) / m.height) : window.innerWidth;
-  const need = cover * Math.min(devicePixelRatio || 1, 2);
-  // HP cukup ukuran sedang
-  const heavy = wide && m.count >= 40 && window.innerWidth <= 760;
-  // Bergerak pakai ringan
-  if (m.sizes?.hd || m.sizes?.xl) return 'lg';
-  const wanted = need > 1500 && !heavy ? 'xl' : need > 1100 ? 'lg' : 'sm';
-  return m.sizes?.[wanted] ? wanted : 'lg';
-};
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ramp = (v, a, b) => clamp((v - a) / (b - a), 0, 1);
 // Ramp halus
@@ -24,6 +11,8 @@ const smooth = (v, a, b) => {
   return t * t * (3 - 2 * t);
 };
 
+import { lightDone } from './load-order.js';
+import { createBlend } from './orbit-blend.js';
 import { release, resume } from './video-hold.js';
 
 // HD saat berhenti
@@ -97,126 +86,155 @@ function sharpFrames(m, srcOf, changed, idle) {
 
 // Ukuran saat diam
 const restSize = (m) => {
-  if (coverOf(m) <= 1400) return null;
-  return m.sizes?.hd && window.innerWidth > 760 && coverOf(m) > 1920 ? 'hd' : m.sizes?.xl ? 'xl' : null;
+  if (m.sizes?.hd && window.innerWidth > 760 && coverOf(m) > 1920) return 'hd';
+  return m.sizes?.xl && coverOf(m) > 1400 ? 'xl' : 'lg';
 };
 
 // Set frame
 const sets = new Map();
+const LANES = 8; // Unduhan bersamaan
+let active = 0;
+let settled = false;
+
+/** Unduhan berikutnya */
+function nextJob() {
+  const all = [...sets.values()].filter((set) => set.m);
+  const order = [...all.filter((set) => set.onScreen), ...all.filter((set) => !set.onScreen)];
+  // Kerangka semua orbit dulu
+  for (const coarse of [true, false]) {
+    for (const set of order) {
+      const job = set.nextMini(coarse);
+      if (job) return job;
+    }
+  }
+  return null;
+}
+
+function pump() {
+  const urgent = [...sets.values()].some((set) => set.sharp?.busy);
+  while (active < (urgent ? 1 : LANES)) {
+    const job = nextJob();
+    if (!job) break;
+    active++;
+    job().finally(() => {
+      active--;
+      pump();
+    });
+  }
+  if (!settled && sets.size && [...sets.values()].every((set) => set.m && set.miniLeft === 0)) {
+    settled = true;
+    lightDone();
+  }
+}
 
 function frameSet(base) {
   if (sets.has(base)) return sets.get(base);
+  const reach = window.innerWidth <= 760 ? 10 : 16; // Frame terbuka di sekitar
   const listeners = new Set();
+  const frames = [];
   const set = {
     listeners,
-    ready: fetch(`${base}manifest.json`)
-      .then((r) => r.json())
-      .then((m) => {
-        const N = m.count;
-        set.m = m;
-        set.frames = new Array(N).fill(null);
-        const order = [];
-        for (let stride = 16; stride >= 1; stride /= 2) {
-          for (let i = 0; i < N; i += stride) if (!order.includes(i)) order.push(i);
-        }
-        const srcOf = (size, i) => base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
-        // Tajam saat berhenti
-        const rest = restSize(m);
-        if (rest) set.sharp = sharpFrames(m, (i) => srcOf(rest, i), (i) => listeners.forEach((fn) => fn(i)), () => fill());
-        // Buka gambar di latar
-        const phone = window.innerWidth <= 760;
-        const [reach, anchor] = phone ? [6, 16] : [12, 8];
-        const blobs = new Array(N).fill(null);
-        const busy = new Set();
-        let center = 0;
-        const distance = (i) => Math.min(Math.abs(i - center), N - Math.abs(i - center));
-        const wanted = (i) => i % anchor === 0 || distance(i) <= reach;
-        const decode = () => {
-          while (busy.size < 3) {
-            let best = -1;
-            for (let i = 0; i < N; i++) {
-              if (!blobs[i] || set.frames[i] || busy.has(i) || !wanted(i)) continue;
-              if (best < 0 || distance(i) < distance(best)) best = i;
-            }
-            if (best < 0) return;
-            const i = best;
-            busy.add(i);
-            createImageBitmap(blobs[i])
-              .then((bitmap) => {
-                if (!wanted(i)) return bitmap.close();
-                const seen = set.frames[center]; // Posisi sudah tampil
-                set.frames[i] = bitmap;
-                if (!seen) listeners.forEach((fn) => fn());
-              })
-              .catch(() => { blobs[i] = null; })
-              .finally(() => {
-                busy.delete(i);
-                decode();
-              });
-          }
-        };
-        set.focus = (i) => {
-          if (i === center) return;
-          center = i;
-          set.frames.forEach((bitmap, k) => {
-            if (!bitmap || wanted(k)) return;
-            set.frames[k] = null;
-            bitmap.close();
-          });
-          decode();
-        };
-        let next = 0;
-        let running = 0;
-        const size = sizeOf(m);
-        const loadOne = () => {
-          const i = order[next++];
-          running++;
-          fetch(srcOf(size, i), { priority: 'low' })
-            .then((r) => (r.ok ? r.blob() : null))
-            .then((blob) => {
-              blobs[i] = blob;
-              decode();
-            })
-            .catch(() => {})
-            .finally(() => {
-              running--;
-              fill();
-            });
-        };
-        // HD didahulukan
-        const fill = () => {
-          while (next < order.length && running < (set.sharp?.busy ? 1 : 6)) loadOne();
-        };
-        fill();
-        // Frame detail opsional
-        set.detail = new Map();
-        set.loadDetail = () => {
-          if (set.detailRequested || !m.detail) return;
-          set.detailRequested = true;
-          for (const f of m.detail.frames) {
-            const img = new Image();
-            img.decoding = 'async';
-            img.onload = () => img.decode().catch(() => {}).then(() => {
-              set.detail.set(f, img);
-              listeners.forEach((fn) => fn());
-            });
-            img.src = base + m.detail.pattern.replace('{n}', String(f).padStart(3, '0'));
-          }
-        };
-        return set;
-      }),
+    onScreen: false,
+    miniLeft: Infinity,
+    frame: (i) => frames[i] || null,
     // Frame termuat terdekat
     nearestIndex(i) {
-      const { frames } = set;
-      const N = frames.length;
+      const N = set.m.count;
       for (let d = 0; d < N; d++) {
-        if (frames[(i + d) % N]) return (i + d) % N;
-        if (frames[(i - d + N) % N]) return (i - d + N) % N;
+        if (set.frame((i + d) % N)) return (i + d) % N;
+        if (set.frame((i - d + N) % N)) return (i - d + N) % N;
       }
       return -1;
     },
   };
   sets.set(base, set);
+  set.ready = fetch(`${base}manifest.json`)
+    .then((r) => r.json())
+    .then((m) => {
+      const N = m.count;
+      const srcOf = (size, i) => base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
+      const changed = (i) => listeners.forEach((fn) => fn(i));
+      // Tajam saat berhenti
+      set.sharp = sharpFrames(m, (i) => srcOf(restSize(m), i), changed, pump);
+      let center = 0;
+      const distance = (i) => Math.min(Math.abs(i - center), N - Math.abs(i - center));
+      const wanted = (i) => i % 4 === 0 || distance(i) <= reach;
+      const size = m.sizes?.sm ? 'sm' : 'lg';
+      const blobs = new Array(N).fill(null);
+      const opening = new Set();
+
+      // Buka gambar di latar
+      const decode = () => {
+        while (opening.size < 3) {
+          let i = -1;
+          for (let k = 0; k < N; k++) {
+            if (!blobs[k] || frames[k] || opening.has(k) || !wanted(k)) continue;
+            if (i < 0 || distance(k) < distance(i)) i = k;
+          }
+          if (i < 0) return;
+          opening.add(i);
+          createImageBitmap(blobs[i])
+            .then((bitmap) => {
+              if (!wanted(i)) return bitmap.close();
+              frames[i] = bitmap;
+              if (distance(i) <= 6) changed();
+            })
+            .catch(() => { blobs[i] = null; })
+            .finally(() => {
+              opening.delete(i);
+              decode();
+            });
+        }
+      };
+      set.focus = (i) => {
+        if (i === center) return;
+        center = i;
+        frames.forEach((bitmap, k) => {
+          if (!bitmap || wanted(k)) return;
+          frames[k] = null;
+          bitmap.close();
+        });
+        decode();
+      };
+
+      // Kasar ke halus
+      const order = [];
+      for (let stride = 16; stride >= 1; stride /= 2) {
+        for (let i = 0; i < N; i += stride) if (!order.includes(i)) order.push(i);
+      }
+      set.nextMini = (coarse) => {
+        if (!order.length || (coarse && order[0] % 4)) return null;
+        const i = order.shift();
+        return () => fetch(srcOf(size, i), { priority: 'low' })
+          .then((r) => (r.ok ? r.blob() : null))
+          .then((blob) => {
+            blobs[i] = blob;
+            decode();
+          })
+          .catch(() => {})
+          .finally(() => { set.miniLeft--; });
+      };
+
+      // Frame detail opsional
+      set.detail = new Map();
+      set.loadDetail = () => {
+        if (set.detailRequested || !m.detail) return;
+        set.detailRequested = true;
+        for (const f of m.detail.frames) {
+          const img = new Image();
+          img.decoding = 'async';
+          img.onload = () => img.decode().catch(() => {}).then(() => {
+            set.detail.set(f, img);
+            changed();
+          });
+          img.src = base + m.detail.pattern.replace('{n}', String(f).padStart(3, '0'));
+        }
+      };
+      set.miniLeft = N;
+      set.m = m;
+      pump();
+      return set;
+    });
   return set;
 }
 
@@ -240,12 +258,12 @@ function stillSet(src) {
       img.decoding = 'async';
       img.onload = () => {
         set.m = { count: STILL_FRAMES, width: img.naturalWidth, height: img.naturalHeight, step: 1, hotspots: {} };
-        set.frames = new Array(STILL_FRAMES).fill(img);
         set.still = img;
         resolve(set);
       };
       img.src = src;
     }),
+    frame: () => set.still,
     nearestIndex: (i) => i,
   };
   return set;
@@ -311,6 +329,9 @@ async function init(root) {
   const set = await (root.dataset.still ? stillSet(root.dataset.still) : frameSet(root.dataset.base)).ready;
   const { m } = set;
   const N = m.count;
+  // Penghalus antar frame
+  const steps = root.dataset.motion ? JSON.parse(root.dataset.motion) : [];
+  const blend = !set.still && !reduced && steps.length === N ? createBlend(steps) : null;
   // Jalur titik
   if (root.dataset.tracks) Object.assign(m.hotspots, JSON.parse(root.dataset.tracks));
   if (!set.still) placePoints(m, spots);
@@ -390,6 +411,7 @@ async function init(root) {
   let inView = false;
   new IntersectionObserver(([entry]) => {
     inView = entry.isIntersecting;
+    set.onScreen = inView;
     if (inView) requestTick();
   }, { rootMargin: '50px 0px' }).observe(root);
   const onScreen = () => inView;
@@ -400,13 +422,30 @@ async function init(root) {
     shownF = fw;
     shownIndex = Math.round(fw) % N;
     // Kapan redraw
-    const key = set.still ? fw : shownIndex;
+    const key = set.still || blend ? fw : shownIndex;
     if (!(Math.abs(key - drawn) < 0.002) && draw(fw)) {
       drawn = key;
       // Pembuka tanpa video
       if (!(hasIntro && !hasVideo)) root.classList.add('is-scrub');
     }
     return fw;
+  }
+
+  // Posisi antar frame
+  const GAP = 6; // Celah terjauh
+  const MIX_WIDTH = 1280; // Ringan di GPU laptop
+  function mixAt(fw) {
+    const base = Math.floor(fw) % N;
+    let before = 0;
+    let after = 1;
+    while (before < GAP && !set.frame((base - before + N) % N)) before++;
+    while (after < GAP && !set.frame((base + after) % N)) after++;
+    const gap = before + after;
+    const from = (base - before + N) % N;
+    const [a, b] = [set.frame(from), set.frame((from + gap) % N)];
+    if (!a || !b || gap > GAP) return null;
+    const width = Math.round(Math.min(MIX_WIDTH, canvas.width));
+    return blend.render(width, Math.round((width * m.height) / m.width), from, gap, a, b, (before + fw - Math.floor(fw)) / gap);
   }
 
   // Gambar lewat kamera
@@ -422,19 +461,20 @@ async function init(root) {
       sharpIndex = near;
       sharpFrom = performance.now();
     }
-    const index = sharp || set.frames[near] ? near : set.nearestIndex(near);
-    const soft = set.frames[index];
+    const mixed = !sharp && blend && !(whole && set.frame(near)) ? mixAt(fw) : null;
+    const index = sharp || set.frame(near) ? near : set.nearestIndex(near);
+    const soft = mixed || set.frame(index);
     const fade = sharp && soft && !reduced ? clamp((performance.now() - sharpFrom) / FADE_MS, 0, 1) : 1;
     const img = sharp && fade === 1 ? sharp : soft || sharp;
     if (!img) return false;
-    painted = index;
+    painted = mixed ? fw : index;
     filled = true;
     const k = cam ? W / cam[2] : 1;
     const tx = cam ? W / 2 - cam[0] * k : 0;
     const ty = cam ? H / 2 - cam[1] * k : 0;
     ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * tx, dpr * ty);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = mixed ? 'low' : 'high';
     const dw = m.width * scale;
     const dh = m.height * scale;
     if (set.still) {
@@ -456,9 +496,9 @@ async function init(root) {
     }
     // Campur frame berikut
     const base = Math.floor(fw) % N;
-    const next = set.frames[(base + 1) % N];
-    if (gliding && !whole && index === near && set.frames[base] && next) {
-      if (near !== base) ctx.drawImage(set.frames[base], ox, oy, dw, dh);
+    const next = set.frame((base + 1) % N);
+    if (!mixed && gliding && !whole && index === near && set.frame(base) && next) {
+      if (near !== base) ctx.drawImage(set.frame(base), ox, oy, dw, dh);
       ctx.globalAlpha = t;
       ctx.drawImage(next, ox, oy, dw, dh);
       ctx.globalAlpha = 1;
@@ -819,7 +859,9 @@ async function init(root) {
     const idle = target === lastTarget;
     lastTarget = target;
     const goal = idle && p > 0 ? Math.round(target) : target;
-    current = reduced ? goal : current + (goal - current) * catchUp;
+    // Akhir gerak tidak merayap
+    const pull = idle ? Math.max(catchUp, Math.min(1, 0.025 / (Math.abs(goal - current) || 1))) : catchUp;
+    current = reduced ? goal : current + (goal - current) * pull;
     if (Math.abs(goal - current) < 0.004) current = goal;
 
     // Diam jadi HD
@@ -828,12 +870,13 @@ async function init(root) {
     if (still !== restingAt) {
       restingAt = still;
       if (still < 0) set.sharp?.move();
-      else {
-        set.sharp?.rest(still);
-        drawn = NaN; // HD tersimpan langsung tampil
-      }
+      else set.sharp?.rest(still);
     }
-    resting = still >= 0;
+    const stopped = still >= 0 && current === goal;
+    if (stopped !== resting) {
+      resting = stopped;
+      drawn = NaN; // HD tersimpan langsung tampil
+    }
     const fw = showFrame(override ?? current);
     placeMarkers(fw, areaIn > 0.3 && (filled || Boolean(set.still)));
 
@@ -848,8 +891,11 @@ async function init(root) {
 
   // Canvas siap awal
   let warm = !hasVideo;
+  let primed = !blend;
   const warmUp = () => {
     if (!warm && draw(offset)) warm = true;
+    // Siapkan GPU lebih awal
+    if (!primed && mixAt(offset + 0.5)) primed = true;
   };
   // Pra-decode frame
   if (hasVideo && 'requestVideoFrameCallback' in video) {
@@ -908,3 +954,11 @@ const lazy = new IntersectionObserver(
   { rootMargin: '150% 0px' },
 );
 for (const s of scenes) lazy.observe(s);
+
+// Mini diunduh sejak awal
+const prefetch = () => {
+  if (navigator.connection?.saveData) return lightDone();
+  for (const s of scenes) if (s.dataset.base) frameSet(s.dataset.base);
+};
+if (document.readyState === 'complete') prefetch();
+else addEventListener('load', prefetch, { once: true });
