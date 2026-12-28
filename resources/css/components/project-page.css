@@ -892,6 +892,12 @@ button.pj-frame:focus-visible {
   backdrop-filter: blur(6px);
 }
 
+/* Buram dari GPU */
+.is-project .scene.is-live[data-scene] .scene__area {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* Jarak bawah tablet */
 @media (min-width: 761px) and (max-width: 1024px) {
   .is-project .scene[data-scene] .scene__area {

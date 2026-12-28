@@ -12,6 +12,11 @@ final class OrbitFrames
     /** Lebar tiap ukuran */
     public const SIZES = ['lg' => 1280, 'sm' => 960, 'xl' => 1920];
 
+    /** Kerangka putaran */
+    public const TINY = 480;
+
+    public const TINY_STEP = 4;
+
     /** Ukuran layar besar */
     public const HD = 2560;
 
@@ -54,7 +59,7 @@ final class OrbitFrames
     /**
      * Ukuran dan jumlah frame
      *
-     * @return array{width: int, height: int, count: int, ext: string, sizes?: array<string, int>}
+     * @return array{width: int, height: int, count: int, ext: string, sizes?: array<string, int>, tiny?: list<int>}
      */
     public static function info(string $base): array
     {
@@ -66,7 +71,25 @@ final class OrbitFrames
             'count' => (int) ($manifest['count'] ?? 0),
             'ext' => pathinfo((string) ($manifest['pattern'] ?? ''), PATHINFO_EXTENSION) ?: 'jpg',
             ...(isset($manifest['sizes']['hd']) ? ['sizes' => $manifest['sizes']] : []),
+            ...(isset($manifest['sizes']['xs']) ? ['tiny' => self::skeleton((int) ($manifest['count'] ?? 0))] : []),
         ];
+    }
+
+    /**
+     * Urutan kerangka, kasar ke halus
+     *
+     * @return list<int>
+     */
+    private static function skeleton(int $count): array
+    {
+        $order = [];
+        for ($step = self::TINY_STEP * 4; $step >= self::TINY_STEP; $step = intdiv($step, 2)) {
+            for ($n = 0; $n < $count; $n += $step) {
+                $order[] = $n;
+            }
+        }
+
+        return array_values(array_unique($order));
     }
 
     /** Folder disk frame */
@@ -98,7 +121,7 @@ final class OrbitFrames
         try {
             $frames = self::frames($archive);
             $ratio = null;
-            $sizes = self::SIZES;
+            $sizes = [...self::SIZES, 'xs' => self::TINY];
             // Frame sedikit, mutu lebih tinggi
             $quality = count($frames) < self::SPARSE ? 90 : 78;
             foreach (array_values($frames) as $n => [$index, $name]) {
@@ -131,6 +154,9 @@ final class OrbitFrames
                     throw new RuntimeException("Frame {$name} tidak bisa dibaca sebagai gambar.");
                 }
                 foreach ($sizes as $size => $w) {
+                    if ($size === 'xs' && $n % self::TINY_STEP !== 0) {
+                        continue;
+                    }
                     // Tanpa perbesar sumber
                     $w = min($w, max($width, self::SIZES['lg']));
                     $h = (int) round($w * $ratio);
@@ -141,6 +167,7 @@ final class OrbitFrames
                     imagewebp($out, $disk->path(sprintf('%s/%s/f_%03d.webp', $tmp, $size, $n)), match ($size) {
                         'hd', 'xl' => max(84, $quality),
                         'sm' => 50, // Hanya saat bergerak
+                        'xs' => 35,
                         default => $quality,
                     });
                     unset($out);

@@ -29,6 +29,13 @@
   $sparse = ! $still && ($scene['count'] ?? 0) > 0 && $scene['count'] < \App\Support\OrbitFrames::SPARSE;
 @endphp
 
+@if (! $still && ($scene['tiny'] ?? []))
+  {{-- Kerangka putaran lebih awal --}}
+  <link rel="preload" as="fetch" href="{{ $base }}manifest.json" crossorigin="anonymous" />
+  @foreach ($scene['tiny'] as $n)
+    <link rel="preload" as="fetch" href="{{ $base }}xs/f_{{ sprintf('%03d', $n) }}.{{ $scene['ext'] }}" crossorigin="anonymous" fetchpriority="low" />
+  @endforeach
+@endif
 <section
   @class(['scene', 'scene--masterplan' => $masterplan, 'scene--still' => $still, 'scene--sparse' => $sparse])
   data-scene

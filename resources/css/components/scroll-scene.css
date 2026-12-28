@@ -55,6 +55,20 @@
   opacity: 0;
 }
 
+/* Langsung dari GPU */
+.scene__blend {
+  object-fit: cover;
+  visibility: hidden;
+}
+
+.scene.is-live .scene__canvas {
+  visibility: hidden;
+}
+
+.scene.is-live .scene__blend {
+  visibility: visible;
+}
+
 /* Latar zoom titik */
 .scene__zoom {
   object-fit: cover;
