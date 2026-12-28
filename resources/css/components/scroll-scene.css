@@ -1,7 +1,7 @@
 /* Scene scroll */
 
 .scene {
-  --range: 400vh; /* Jarak satu orbit */
+  --range: 280vh; /* Jarak satu orbit */
   position: relative;
   height: calc(100vh + var(--range));
   height: calc(100svh + var(--range));
@@ -11,7 +11,7 @@
 
 @media (max-width: 760px) {
   .scene {
-    --range: 300vh;
+    --range: 240vh;
   }
 }
 
@@ -56,7 +56,7 @@
 }
 
 /* Langsung dari GPU */
-.scene__blend {
+.scene__live {
   object-fit: cover;
   visibility: hidden;
 }
@@ -65,7 +65,7 @@
   visibility: hidden;
 }
 
-.scene.is-live .scene__blend {
+.scene.is-live .scene__live {
   visibility: visible;
 }
 

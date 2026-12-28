@@ -1,5 +1,5 @@
 {{-- Scene scroll --}}
-@props(['id', 'title', 'intro', 'scene', 'hotspots', 'masterplan' => null, 'marker' => null, 'tracks' => null, 'motion' => null, 'panel' => null, 'transition' => null])
+@props(['id', 'title', 'intro', 'scene', 'hotspots', 'masterplan' => null, 'marker' => null, 'tracks' => null, 'panel' => null, 'transition' => null])
 
 @php
   $still = $scene['still'] ?? null;
@@ -40,7 +40,6 @@
   @class(['scene', 'scene--masterplan' => $masterplan, 'scene--still' => $still, 'scene--sparse' => $sparse])
   data-scene
   @if ($tracks) data-tracks="{{ json_encode($tracks) }}" @endif
-  @if ($motion && ! $still) data-motion="{{ json_encode($motion) }}" @endif
   @if ($zoom) data-panel="zoom" @endif
   @if ($masterplan || $transition === 'fade') data-transition="fade" @endif
   @if ($still)

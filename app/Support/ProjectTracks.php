@@ -252,28 +252,6 @@ final class ProjectTracks
         return [];
     }
 
-    /**
-     * Gerak antarframe untuk browser
-     *
-     * @return list<list<float>>|null
-     */
-    public static function steps(int $entryId, string $section): ?array
-    {
-        $base = self::bases($entryId)[$section];
-        $motion = Storage::exists(self::motion($base)) ? json_decode((string) Storage::get(self::motion($base)), true) : null;
-        [$width, $height] = self::size($base);
-        if (! is_array($motion['steps'] ?? null) || $width < 1 || $height < 1 || ($motion['count'] ?? 0) < OrbitFrames::SPARSE) {
-            return null;
-        }
-        // Piksel ke skala 0-1
-        $scale = [$width * $motion['k'], $height * $motion['k'], 1];
-
-        return array_map(
-            fn (array $h): array => array_map(fn (int $i): float => (float) sprintf('%.6g', $h[$i] * $scale[$i % 3] / $scale[intdiv($i, 3)]), range(0, 8)),
-            $motion['steps'],
-        );
-    }
-
     /** Cache gerak antarframe */
     private static function motion(string $base): string
     {

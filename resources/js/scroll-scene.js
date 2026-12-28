@@ -12,7 +12,7 @@ const smooth = (v, a, b) => {
 };
 
 import { lightDone } from './load-order.js';
-import { createBlend } from './orbit-blend.js';
+import { createView } from './orbit-view.js';
 import { release, resume } from './video-hold.js';
 
 // HD saat berhenti
@@ -111,7 +111,7 @@ function nextJob() {
   const all = [...sets.values()].filter((set) => set.m);
   const order = [...all.filter((set) => set.onScreen), ...all.filter((set) => !set.onScreen)];
   // Kerangka semua orbit dulu
-  for (const stage of [0, 1, 2]) {
+  for (const stage of [0, 1, 2, 3]) {
     for (const set of order) {
       const job = set.nextFrame(stage);
       if (job) return job;
@@ -139,15 +139,17 @@ function pump() {
 
 function frameSet(base) {
   if (sets.has(base)) return sets.get(base);
-  const reach = window.innerWidth <= 760 ? 10 : 16; // Frame terbuka di sekitar
+  const reach = window.innerWidth <= 760 ? 8 : 12; // Frame terbuka di sekitar
   const listeners = new Set();
-  const frames = [];
+  // Kecil semua, besar di sekitar
+  const tiers = ['small', 'big'].map(() => ({ frames: [], blobs: [], opening: new Set() }));
+  const [small, big] = tiers;
   const set = {
     listeners,
     onScreen: false,
     frameLeft: Infinity, // Kerangka tersisa
     miniLeft: Infinity,
-    frame: (i) => frames[i] || null,
+    frame: (i) => big.frames[i] || small.frames[i] || null,
     // Frame termuat terdekat
     nearestIndex(i) {
       const N = set.m.count;
@@ -169,44 +171,39 @@ function frameSet(base) {
       set.sharp = sharpFrames(m, (i) => srcOf(restSize(m), i), changed, pump, framed);
       let center = 0;
       const distance = (i) => Math.min(Math.abs(i - center), N - Math.abs(i - center));
-      const wanted = (i) => i % 4 === 0 || distance(i) <= reach;
-      const size = m.sizes?.sm ? 'sm' : 'lg';
-      const blobs = new Array(N).fill(null);
-      const levels = new Array(N).fill(0); // Mutu terbuka
-      const opening = new Set();
+      const near = (i) => distance(i) <= reach;
 
       // Buka gambar di latar
       const decode = () => {
-        while (opening.size < 3) {
-          let i = -1;
-          for (let k = 0; k < N; k++) {
-            if (!blobs[k] || (frames[k] && levels[k] >= blobs[k].level) || opening.has(k) || !wanted(k)) continue;
-            if (i < 0 || distance(k) < distance(i)) i = k;
+        for (const tier of tiers) {
+          while (tier.opening.size < (tier === big ? 3 : 2)) {
+            let i = -1;
+            for (let k = 0; k < N; k++) {
+              if (!tier.blobs[k] || tier.frames[k] || tier.opening.has(k) || (tier === big && !near(k))) continue;
+              if (i < 0 || distance(k) < distance(i)) i = k;
+            }
+            if (i < 0) break;
+            tier.opening.add(i);
+            createImageBitmap(tier.blobs[i])
+              .then((bitmap) => {
+                if (tier === big && !near(i)) return bitmap.close();
+                tier.frames[i] = bitmap;
+                if (distance(i) <= 6) changed();
+              })
+              .catch(() => { tier.blobs[i] = null; })
+              .finally(() => {
+                tier.opening.delete(i);
+                decode();
+              });
           }
-          if (i < 0) return;
-          opening.add(i);
-          const { blob, level } = blobs[i];
-          createImageBitmap(blob)
-            .then((bitmap) => {
-              if (!wanted(i)) return bitmap.close();
-              frames[i]?.close();
-              frames[i] = bitmap;
-              levels[i] = level;
-              if (distance(i) <= 6) changed();
-            })
-            .catch(() => { if (blobs[i]?.level === level) blobs[i] = null; })
-            .finally(() => {
-              opening.delete(i);
-              decode();
-            });
         }
       };
       set.focus = (i) => {
         if (i === center) return;
         center = i;
-        frames.forEach((bitmap, k) => {
-          if (!bitmap || wanted(k)) return;
-          frames[k] = null;
+        big.frames.forEach((bitmap, k) => {
+          if (!bitmap || near(k)) return;
+          big.frames[k] = null;
           bitmap.close();
         });
         decode();
@@ -217,33 +214,37 @@ function frameSet(base) {
       for (let stride = 16; stride >= 1; stride /= 2) {
         for (let i = 0; i < N; i += stride) if (!order.includes(i)) order.push(i);
       }
-      const coarse = order.filter((i) => i % 4 === 0);
-      const tiny = m.sizes?.xs ? [...coarse] : [];
-      set.frameLeft = coarse.length;
-      const load = (name, i, level) => fetch(srcOf(name, i), { priority: level === 1 ? 'auto' : 'low' })
+      const load = (tier, name, i, priority) => fetch(srcOf(name, i), { priority })
         .then((r) => (r.ok ? r.blob() : null))
         .then((blob) => {
-          if (!blob || blobs[i]?.level > level) return;
-          blobs[i] = { blob, level };
+          tier.blobs[i] = blob;
           decode();
         })
         .catch(() => {});
-      const framePart = () => {
-        set.frameLeft--;
-        if (framed()) for (const other of sets.values()) other.sharp?.resume();
-      };
+      const first = m.sizes?.xs ? 'xs' : m.sizes?.sm ? 'sm' : 'lg';
+      const smallOrder = [...order];
+      const bigOrder = first === 'lg' ? [] : [...order];
+      set.frameLeft = order.filter((i) => i % 4 === 0).length;
+      // Tahap: kerangka, kecil, besar terdekat, sisanya
       set.nextFrame = (stage) => {
-        if (stage === 0) {
-          if (!tiny.length) return null;
-          const i = tiny.shift();
-          return () => load('xs', i, 1).finally(framePart);
+        if (stage < 2) {
+          if (!smallOrder.length || (stage === 0 && smallOrder[0] % 4)) return null;
+          const i = smallOrder.shift();
+          return () => load(small, first, i, stage ? 'low' : 'auto').finally(() => {
+            set.miniLeft--;
+            if (i % 4) return;
+            set.frameLeft--;
+            if (framed()) for (const other of sets.values()) other.sharp?.resume();
+          });
         }
-        if (!order.length || (stage === 1 && order[0] % 4)) return null;
-        const i = order.shift();
-        return () => load(size, i, 2).finally(() => {
-          set.miniLeft--;
-          if (!m.sizes?.xs && i % 4 === 0) framePart();
-        });
+        if (!bigOrder.length) return null;
+        let at = 0;
+        if (stage === 2) {
+          bigOrder.forEach((i, k) => { if (distance(i) < distance(bigOrder[at])) at = k; });
+          if (!set.onScreen || !near(bigOrder[at])) return null;
+        }
+        const [i] = bigOrder.splice(at, 1);
+        return () => load(big, 'lg', i, 'low');
       };
 
       // Frame detail opsional
@@ -360,9 +361,7 @@ async function init(root) {
   const set = await (root.dataset.still ? stillSet(root.dataset.still) : frameSet(root.dataset.base)).ready;
   const { m } = set;
   const N = m.count;
-  // Penghalus antar frame
-  const steps = root.dataset.motion ? JSON.parse(root.dataset.motion) : [];
-  const blend = !set.still && !reduced && steps.length === N ? createBlend(steps) : null;
+  const view = set.still ? null : createView();
   // Jalur titik
   if (root.dataset.tracks) Object.assign(m.hotspots, JSON.parse(root.dataset.tracks));
   if (!set.still) placePoints(m, spots);
@@ -423,7 +422,7 @@ async function init(root) {
     ox = (W - m.width * scale) / 2;
     oy = (H - m.height * scale) / 2;
     measureAvoid();
-    if (blend && root.closest('.is-project')) {
+    if (view && root.closest('.is-project')) {
       const [dw, dh] = [m.width * scale, m.height * scale];
       glass = [(area.offsetLeft - ox) / dw, (area.offsetTop - oy) / dh, (area.offsetLeft + area.offsetWidth - ox) / dw, (area.offsetTop + area.offsetHeight - oy) / dh];
     }
@@ -458,7 +457,7 @@ async function init(root) {
     shownF = fw;
     shownIndex = Math.round(fw) % N;
     // Kapan redraw
-    const key = set.still || blend ? fw : shownIndex;
+    const key = set.still ? fw : shownIndex;
     if (!(Math.abs(key - drawn) < 0.002) && draw(fw)) {
       drawn = key;
       // Pembuka tanpa video
@@ -467,29 +466,12 @@ async function init(root) {
     return fw;
   }
 
-  // Posisi antar frame
-  const GAP = 6; // Celah terjauh
-  const MIX_WIDTH = 1280; // Ringan di GPU laptop
-  function mixAt(fw) {
-    const base = Math.floor(fw) % N;
-    let before = 0;
-    let after = 1;
-    while (before < GAP && !set.frame((base - before + N) % N)) before++;
-    while (after < GAP && !set.frame((base + after) % N)) after++;
-    const gap = before + after;
-    const from = (base - before + N) % N;
-    const [a, b] = [set.frame(from), set.frame((from + gap) % N)];
-    if (!a || !b || gap > GAP) return null;
-    const width = Math.round(Math.min(MIX_WIDTH, canvas.width));
-    return blend.render(width, Math.round((width * m.height) / m.width), from, gap, a, b, (before + fw - Math.floor(fw)) / gap, cam ? null : glass);
-  }
-
   // Tampil langsung dari GPU
   let live = false;
-  if (blend) {
-    blend.canvas.className = 'scene__media scene__canvas scene__blend';
-    blend.canvas.setAttribute('aria-hidden', 'true');
-    canvas.after(blend.canvas);
+  if (view) {
+    view.canvas.className = 'scene__media scene__canvas scene__live';
+    view.canvas.setAttribute('aria-hidden', 'true');
+    canvas.after(view.canvas);
   }
   const showLive = (on) => {
     if (on === live) return;
@@ -510,22 +492,22 @@ async function init(root) {
       sharpIndex = near;
       sharpFrom = performance.now();
     }
-    const mixed = !sharp && blend && ((!cam && !resting) || !(whole && set.frame(near))) ? mixAt(fw) : null;
     const index = sharp || set.frame(near) ? near : set.nearestIndex(near);
-    const soft = mixed || set.frame(index);
+    const soft = set.frame(index);
     const fade = sharp && soft && !reduced ? clamp((performance.now() - sharpFrom) / FADE_MS, 0, 1) : 1;
     const img = sharp && fade === 1 ? sharp : soft || sharp;
     if (!img) return false;
-    painted = mixed ? fw : index;
+    painted = index;
     filled = true;
-    showLive(Boolean(mixed && !cam));
+    const width = Math.min(1280, canvas.width);
+    showLive(Boolean(view && soft && !sharp && !cam && !resting && !gliding && view.show(soft, width, Math.round((width * m.height) / m.width), glass)));
     if (live) return true;
     const k = cam ? W / cam[2] : 1;
     const tx = cam ? W / 2 - cam[0] * k : 0;
     const ty = cam ? H / 2 - cam[1] * k : 0;
     ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * tx, dpr * ty);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = mixed ? 'low' : 'high';
+    ctx.imageSmoothingQuality = 'high';
     const dw = m.width * scale;
     const dh = m.height * scale;
     if (set.still) {
@@ -548,7 +530,7 @@ async function init(root) {
     // Campur frame berikut
     const base = Math.floor(fw) % N;
     const next = set.frame((base + 1) % N);
-    if (!mixed && gliding && !whole && index === near && set.frame(base) && next) {
+    if (gliding && !whole && index === near && set.frame(base) && next) {
       if (near !== base) ctx.drawImage(set.frame(base), ox, oy, dw, dh);
       ctx.globalAlpha = t;
       ctx.drawImage(next, ox, oy, dw, dh);
@@ -942,11 +924,8 @@ async function init(root) {
 
   // Canvas siap awal
   let warm = !hasVideo;
-  let primed = !blend;
   const warmUp = () => {
     if (!warm && draw(offset)) warm = true;
-    // Siapkan GPU lebih awal
-    if (!primed && mixAt(offset + 0.5)) primed = true;
   };
   // Pra-decode frame
   if (hasVideo && 'requestVideoFrameCallback' in video) {

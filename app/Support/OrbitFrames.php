@@ -154,9 +154,6 @@ final class OrbitFrames
                     throw new RuntimeException("Frame {$name} tidak bisa dibaca sebagai gambar.");
                 }
                 foreach ($sizes as $size => $w) {
-                    if ($size === 'xs' && $n % self::TINY_STEP !== 0) {
-                        continue;
-                    }
                     // Tanpa perbesar sumber
                     $w = min($w, max($width, self::SIZES['lg']));
                     $h = (int) round($w * $ratio);

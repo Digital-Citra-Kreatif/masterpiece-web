@@ -1,11 +1,10 @@
 // Mesin 360°
-import { createMorph } from './spin-morph.js';
 import { slideCards } from './tab-cards.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sets = new Map();
-const SPARSE = 30; // Di bawah ini per frame
+const AHEAD = 14; // Gambar siap terdekat
 
 // Muat kasar dulu
 const loadOrder = (n) => {
@@ -26,61 +25,68 @@ function frameSet(urls, onFrame) {
   sets.set(key, set);
   const order = loadOrder(urls.length);
   let next = 0;
-  const loadOne = () => {
+  const loadOne = async () => {
     if (next >= order.length) return;
     const i = order[next++];
-    const img = new Image();
-    // Decode luar thread
-    img.onload = () => img.decode().catch(() => {}).then(() => {
-      set.frames[i] = img;
+    try {
+      const answer = await fetch(urls[i]);
+      if (answer.ok) set.frames[i] = await answer.blob();
       set.listeners.forEach((fn) => fn());
-      loadOne();
-    });
-    img.onerror = loadOne;
-    img.src = urls[i];
+    } catch { /* Gambar dilewati */ }
+    loadOne();
   };
   for (let k = 0; k < 4; k++) loadOne();
   return set;
 }
 
-// Kotak isi gambar
-const boxes = new WeakMap();
-const boxOf = (img) => {
-  if (boxes.has(img)) return boxes.get(img);
-  let box = { x: 0, y: 0, w: 1, h: 1 };
-  try {
-    const w = 320;
-    const h = Math.max(1, Math.round((w * img.naturalHeight) / img.naturalWidth));
-    const c = document.createElement('canvas');
-    Object.assign(c, { width: w, height: h });
-    const g = c.getContext('2d', { willReadFrequently: true });
-    g.drawImage(img, 0, 0, w, h);
-    const px = g.getImageData(0, 0, w, h).data;
-    let [x0, y0, x1, y1] = [w, h, -1, -1];
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const k = (y * w + x) * 4;
-        if (px[k + 3] > 10 && px[k] + px[k + 1] + px[k + 2] > 45) {
-          x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-        }
+/** Gambar siap tampil */
+function createPictures(onReady) {
+  const ready = new Map(); // Blob ke bitmap
+  const working = new Set();
+  let version = 0;
+  const decode = async (blob, fit) => {
+    const now = version;
+    working.add(blob);
+    try {
+      let picture = await createImageBitmap(blob);
+      const scale = fit(picture.width, picture.height);
+      if (scale < 1) {
+        const full = picture;
+        picture = await createImageBitmap(full, {
+          resizeWidth: Math.max(1, Math.round(full.width * scale)),
+          resizeHeight: Math.max(1, Math.round(full.height * scale)),
+          resizeQuality: 'high',
+        });
+        full.close();
       }
-    }
-    if (x1 > x0 && y1 > y0) box = { x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h };
-  } catch { /* Gambar lintas domain */ }
-  boxes.set(img, box);
-  return box;
-};
-
-const nearest = (frames, i) => {
-  const n = frames.length;
-  for (let d = 0; d < n; d++) {
-    const a = frames[(i + d) % n];
-    if (a) return a;
-    const b = frames[(i - d + n) % n];
-    if (b) return b;
-  }
-  return null;
-};
+      if (now === version) ready.set(blob, picture);
+      else picture.close();
+    } catch { /* Gambar rusak */ }
+    working.delete(blob);
+    onReady();
+  };
+  return {
+    get: (blob) => ready.get(blob),
+    /** Siapkan, buang sisanya */
+    keep(blobs, fit) {
+      const wanted = new Set(blobs);
+      for (const [blob, picture] of ready) {
+        if (wanted.has(blob)) continue;
+        picture.close();
+        ready.delete(blob);
+      }
+      for (const blob of wanted) {
+        if (working.size >= 3) return;
+        if (!ready.has(blob) && !working.has(blob)) decode(blob, fit);
+      }
+    },
+    clear() {
+      version++;
+      ready.forEach((picture) => picture.close());
+      ready.clear();
+    },
+  };
+}
 
 export function spin(root) {
   const tabs = JSON.parse(root.dataset.tabs || '[]');
@@ -117,7 +123,7 @@ export function spin(root) {
   let active = 0;
   let offset = 0; // Drag dalam frame
   let glideId = 0; // Animasi antar tab
-  let drawn = '';
+  let drawn = null; // Gambar di kanvas
   let queued = false;
   let inView = false;
   let W = 0;
@@ -126,10 +132,10 @@ export function spin(root) {
   const tab = () => tabs[active];
   // Sudut dari atas
   let lift = 0; // 0 datar, naik bertingkat
-  let hurry = false; // Putaran cepat per frame
   const high = () => tab().high || [];
   const tops = () => high().length; // Tingkat tertinggi
   const set = () => frameSet(tab().frames, request);
+  const pictures = createPictures(() => request());
   const levelSet = (k) => (k > 0 ? frameSet(high()[k - 1], request) : set());
 
   // Ukur sekali saja
@@ -138,9 +144,12 @@ export function spin(root) {
     H = canvas.clientHeight;
     // Maks resolusi sumber
     const ratio = Math.min(devicePixelRatio || 1, 2, Math.max(1, (tab().width || W) / Math.max(W, 1)));
-    canvas.width = Math.max(1, Math.round(W * ratio));
-    canvas.height = Math.max(1, Math.round(H * ratio));
-    drawn = '';
+    const [w, h] = [Math.max(1, Math.round(W * ratio)), Math.max(1, Math.round(H * ratio))];
+    if (canvas.width !== w || canvas.height !== h) {
+      Object.assign(canvas, { width: w, height: h });
+      pictures.clear();
+    }
+    drawn = null;
     request();
   };
 
@@ -153,36 +162,26 @@ export function spin(root) {
 
   const frameIndex = () => {
     const n = tab().frames.length;
-    return ((Math.floor(tab().frame + offset) % n) + n) % n;
+    return ((Math.round(tab().frame + offset) % n) + n) % n;
   };
 
-  // Posisi di antara frame
-  const fraction = () => {
-    if (tab().frames.length < SPARSE || hurry) return 0;
-    const f = offset - Math.floor(offset);
-    return f < 0.02 || f > 0.98 ? 0 : f;
-  };
+  // Penuh atau utuh
+  const fit = (w, h) => (tab().frames.length > 1 ? Math.max : Math.min)(canvas.width / w, canvas.height / h);
 
-  // Gerak antar gambar
-  const morph = reduced ? null : createMorph(() => request());
-  /** Siapkan pasangan terdekat */
-  const prepare = (i) => {
-    if (!morph || morph.busy) return;
+  // Gambar terdekat dulu
+  const around = (i) => {
     const total = tab().frames.length;
-    if (total < SPARSE) return;
-    const pair = (a, b) => {
-      if (!a || !b || a === b || morph.has(a, b)) return false;
-      morph.prepare(a, b, boxOf(a), boxOf(b));
-      return true;
-    };
     const at = (k, j) => {
       const list = levelSet(k).frames;
       return list[Math.round((j * list.length) / total) % list.length];
     };
     const now = Math.round(lift);
-    for (let d = 0; d <= total / 2; d++) {
-      for (const j of [(i + d) % total, (i - d - 1 + total) % total]) if (pair(at(now, j), at(now, (j + 1) % total))) return;
-    }
+    const reach = Math.min(AHEAD, Math.floor(total / 2));
+    const list = [at(now, i)];
+    for (let d = 1; d <= reach; d++) list.push(at(now, (i + d) % total), at(now, (i - d + total) % total));
+    // Tingkat atas bawah
+    for (const k of [now - 1, now + 1]) if (k >= 0 && k <= tops()) list.push(at(k, i));
+    return list.filter(Boolean);
   };
 
   function draw() {
@@ -190,51 +189,17 @@ export function spin(root) {
     if (!inView) return;
     const i = frameIndex();
     updateSpot(i);
-    const total = set().frames.length;
-    // Sudut sama tiap tingkat
-    const pick = (k, at) => {
-      const list = levelSet(k).frames;
-      const j = Math.round((at * list.length) / total) % list.length;
-      return list[j] || nearest(list, j);
-    };
-    const level = Math.round(lift); // Hanya render asli
-    const img = pick(level, i) || pick(0, i);
-    if (!img) return;
-    // Pasangan tujuan gerak
-    const turn = fraction();
-    const next = turn > 0 ? pick(level, (i + 1) % total) : null;
-    const t = next && next !== img ? turn : 0;
-    const key = `${t.toFixed(3)}:${img.src}:${next?.src}:${t > 0 && Boolean(morph?.has(img, next))}:${canvas.width}`;
-    prepare(i);
-    if (key === drawn) return;
-    drawn = key;
-    // Penuh atau utuh
-    const fit = tab().frames.length > 1 ? Math.max : Math.min;
-    // Posisi gambar penuh
-    const place = (pic) => {
-      const s = fit(canvas.width / pic.naturalWidth, canvas.height / pic.naturalHeight);
-      const w = pic.naturalWidth * s;
-      const h = pic.naturalHeight * s;
-      const box = boxOf(pic);
-      const [x, y] = [(canvas.width - w) / 2, (canvas.height - h) / 2];
-      return { x: x + box.x * w, y: y + box.y * h, w: box.w * w, h: box.h * h, box };
-    };
-    const a = place(img);
-    const b = t > 0 ? place(next) : a;
-    const mix = (p, q) => p + (q - p) * t;
-    const goal = { x: mix(a.x, b.x), y: mix(a.y, b.y), w: mix(a.w, b.w), h: mix(a.h, b.h) };
-    // Bangunan bergerak, bukan memudar
-    const between = t > 0 ? morph?.render(canvas.width, canvas.height, img, next, a.box, b.box, goal, t) : null;
+    const list = around(i);
+    pictures.keep(list, fit);
+    // Hanya render asli
+    const blob = list.find((b) => pictures.get(b));
+    if (!blob || blob === drawn) return;
+    const pic = pictures.get(blob);
+    drawn = blob;
+    const scale = fit(pic.width, pic.height);
+    const [w, h] = [pic.width * scale, pic.height * scale];
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (between) ctx.drawImage(between, 0, 0);
-    else {
-      // Cadangan sebelum siap
-      const pic = t < 0.5 ? img : next;
-      const { box } = t < 0.5 ? a : b;
-      const spot = t < 0.5 ? a : b;
-      const [w, h] = [spot.w / box.w, spot.h / box.h];
-      ctx.drawImage(pic, spot.x - box.x * w, spot.y - box.y * h, w, h);
-    }
+    ctx.drawImage(pic, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
     if (poster) poster.hidden = true;
   }
 
@@ -411,13 +376,11 @@ export function spin(root) {
   let movedAt = 0;
   const chase = () => {
     const id = ++glideId;
-    hurry = false;
     let before = performance.now();
     const step = (now) => {
       if (id !== glideId) return;
       const gap = aim - offset;
       const done = startX === null && Math.abs(gap) < 0.03;
-      hurry = Math.abs(gap) > 4;
       offset = done ? aim : offset + gap * (1 - Math.exp(-(now - before) / CHASE_MS));
       before = now;
       const shift = follow();
@@ -430,7 +393,6 @@ export function spin(root) {
   };
   canvas.addEventListener('pointerdown', (e) => {
     glideId++; // Geser menghentikan animasi
-    hurry = false;
     startX = e.clientX;
     startY = e.clientY;
     startLift = lift;
@@ -480,7 +442,7 @@ export function spin(root) {
       if (reduced) offset = Math.round(offset);
       else aim = Math.round(aim + fling);
       request();
-    } else if (startX !== null && !axis && fraction() && !reduced) {
+    } else if (startX !== null && !axis && !Number.isInteger(offset) && !reduced) {
       // Disentuh saat meluncur
       aim = Math.round(offset);
       chase();
