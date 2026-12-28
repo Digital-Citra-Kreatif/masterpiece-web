@@ -5,4 +5,12 @@ let done = () => {};
 export const lightReady = new Promise((resolve) => { done = resolve; });
 export const lightDone = () => done();
 
-if (!document.querySelector('[data-scene][data-base]')) done();
+/** Kerangka orbit siap */
+let opened = () => {};
+export const framesReady = new Promise((resolve) => { opened = resolve; });
+export const framesDone = () => opened();
+
+if (!document.querySelector('[data-scene][data-base]')) {
+  done();
+  opened();
+}

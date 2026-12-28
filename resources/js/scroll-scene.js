@@ -11,7 +11,7 @@ const smooth = (v, a, b) => {
   return t * t * (3 - 2 * t);
 };
 
-import { lightDone } from './load-order.js';
+import { framesDone, lightDone } from './load-order.js';
 import { createView } from './orbit-view.js';
 import { release, resume } from './video-hold.js';
 
@@ -106,6 +106,7 @@ const LEVELS = [16, 8, 4, 2, 1]; // Kasar ke rapat
 const level = (i) => LEVELS.find((step) => i % step === 0);
 let active = 0;
 let settled = false;
+let opened = false; // Kerangka pembuka lengkap
 
 /** Unduhan berikutnya */
 function nextJob() {
@@ -137,6 +138,10 @@ function pump() {
       pump();
     });
   }
+  if (!opened && sets.size && [...sets.values()].every((set) => set.failed || (set.m && set.openLeft === 0))) {
+    opened = true;
+    framesDone();
+  }
   if (!settled && sets.size && [...sets.values()].every((set) => set.failed || (set.m && set.left === 0))) {
     settled = true;
     lightDone();
@@ -147,6 +152,7 @@ function frameSet(base, start = 0) {
   if (sets.has(base)) return sets.get(base);
   const reach = window.innerWidth <= 760 ? 8 : 12; // Frame terbuka di sekitar
   const listeners = new Set();
+  const openLevel = sets.size ? 16 : 8; // Orbit pertama lebih rapat
   // Hanya gambar 1280
   const frames = [];
   const blobs = [];
@@ -230,6 +236,7 @@ function frameSet(base, start = 0) {
         })
         .catch(() => {});
       set.frameLeft = Math.ceil(N / LEVELS[0]);
+      set.openLeft = Math.ceil(N / openLevel);
       set.left = N;
       let opener = true; // Frame awal dulu
       // Tingkat kasar dulu
@@ -247,6 +254,7 @@ function frameSet(base, start = 0) {
         waiting.delete(i);
         return () => load(i, least > 1 ? 'high' : set.onScreen ? 'auto' : 'low').finally(() => {
           set.left--;
+          if (i % openLevel === 0) set.openLeft--;
           if (i % LEVELS[0]) return;
           set.frameLeft--;
           if (set.frameLeft === 0) set.sharp.resume();
@@ -997,7 +1005,7 @@ for (const s of scenes) lazy.observe(s);
 
 // Frame diunduh sejak awal
 const prefetch = () => {
-  if (navigator.connection?.saveData) return lightDone();
+  if (navigator.connection?.saveData) return [lightDone(), framesDone()];
   for (const s of scenes) if (s.dataset.base) frameSet(s.dataset.base, Number(s.dataset.start) || 0);
 };
 prefetch();
