@@ -961,6 +961,35 @@ button.pj-frame:focus-visible {
   }
 }
 
+/* HP mendatar ringkas */
+@media (orientation: landscape) and (max-height: 520px) {
+  .is-project .scene[data-scene] .scene__area {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 14px;
+  }
+
+  .is-project .scene .scene__area-title {
+    margin-bottom: 4px;
+    font-size: 18px;
+  }
+
+  .is-project .scene .scene__intro {
+    display: none;
+  }
+
+  .is-project .scene .scene__list {
+    column-gap: 20px;
+  }
+
+  .is-project .scene .scene__list button {
+    min-height: 0;
+    gap: 8px;
+    padding-block: 4px;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+}
+
 .is-project .scene .scene__list button:hover,
 .is-project .scene .scene__list button:focus-visible {
   padding-left: 0;
