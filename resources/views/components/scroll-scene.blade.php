@@ -43,7 +43,6 @@
     data-still="{{ $still['src'] }}"
   @else
     data-base="{{ $base }}"
-    @if ($scene['avif'] ?? []) data-avif="{{ implode(',', $scene['avif']) }}" @endif
   @endif
   data-start="{{ $scene['startFrame'] ?? 0 }}"
   data-spots="{{ json_encode($spots->pluck('content', 'key')) }}"

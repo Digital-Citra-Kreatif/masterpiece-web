@@ -97,14 +97,6 @@ const restSize = (m) => {
   return m.sizes?.xl && coverOf(m) > 1400 ? 'xl' : 'lg';
 };
 
-// Dukungan AVIF
-const avifReady = new Promise((resolve) => {
-  const img = new Image();
-  img.onload = () => resolve(img.width > 0);
-  img.onerror = () => resolve(false);
-  img.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAIAAAACAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8WfhwB8+ErK42A=';
-});
-
 // Gambar statis sekitar layar
 const HOLD_MS = 8000; // Batas menunggu
 let heldFrom = 0;
@@ -181,7 +173,7 @@ function pump() {
   }
 }
 
-function frameSet(base, start = 0, avif = []) {
+function frameSet(base, start = 0) {
   if (sets.has(base)) return sets.get(base);
   const reach = window.innerWidth <= 760 ? 8 : 12; // Frame terbuka di sekitar
   const listeners = new Set();
@@ -207,14 +199,12 @@ function frameSet(base, start = 0, avif = []) {
     },
   };
   sets.set(base, set);
-  set.ready = Promise.all([fetch(`${base}manifest.json`).then((r) => r.json()), avifReady])
-    .then(([m, modern]) => {
+  set.ready = fetch(`${base}manifest.json`)
+    .then((r) => r.json())
+    .then((m) => {
       const N = m.count;
       set.m = m;
-      const srcOf = (size, i) => {
-        const src = base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
-        return modern && avif.includes(size) ? src.replace(/\.\w+$/, '.avif') : src;
-      };
+      const srcOf = (size, i) => base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
       const changed = (i) => listeners.forEach((fn) => fn(i));
       // Tajam saat berhenti
       set.sharp = sharpFrames(m, (i) => srcOf(restSize(m), i), changed, pump, () => set.frameLeft === 0);
@@ -323,7 +313,7 @@ function frameSet(base, start = 0, avif = []) {
 }
 
 // Set milik scene
-const sceneSet = (el) => frameSet(el.dataset.base, Number(el.dataset.start) || 0, (el.dataset.avif || '').split(',').filter(Boolean));
+const sceneSet = (el) => frameSet(el.dataset.base, Number(el.dataset.start) || 0);
 
 // Titik ditempatkan
 function placePoints(m, spots) {

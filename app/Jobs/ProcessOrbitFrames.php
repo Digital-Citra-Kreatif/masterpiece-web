@@ -48,10 +48,6 @@ class ProcessOrbitFrames implements ShouldQueue
 
         OrbitFrames::setStatus($this->entryId, $this->section, 'ready', null, $count);
         self::retrack($this->entryId);
-        // Frame AVIF
-        if ($base !== null) {
-            ConvertOrbitAvif::dispatch($base);
-        }
     }
 
     public function failed(?Throwable $exception): void
