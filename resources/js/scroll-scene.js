@@ -176,8 +176,7 @@ function pump() {
     }
   }
   const urgent = [...sets.values()].some((set) => set.sharp?.busy);
-  // HD diam dulu
-  while (active < (urgent ? 0 : lanes)) {
+  while (active < (urgent ? 1 : lanes)) {
     const job = nextJob();
     if (!job) break;
     active++;
