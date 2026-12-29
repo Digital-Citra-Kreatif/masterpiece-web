@@ -97,6 +97,28 @@ const restSize = (m) => {
   return m.sizes?.xl && coverOf(m) > 1400 ? 'xl' : 'lg';
 };
 
+// Dukungan AVIF
+const avifReady = new Promise((resolve) => {
+  const img = new Image();
+  img.onload = () => resolve(img.width > 0);
+  img.onerror = () => resolve(false);
+  img.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAIAAAACAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8WfhwB8+ErK42A=';
+});
+
+// Gambar statis sekitar layar
+const HOLD_MS = 8000; // Batas menunggu
+let heldFrom = 0;
+let holdTimer = 0;
+const staticBusy = () => {
+  const h = window.innerHeight;
+  for (const img of document.images) {
+    if (img.complete || !(img.currentSrc || img.src)) continue;
+    const box = img.getBoundingClientRect();
+    if (box.width && box.bottom > -h / 2 && box.top < h * 1.5) return true;
+  }
+  return false;
+};
+
 // Set frame
 const sets = new Map();
 const LANES = [2, 8]; // Batas unduhan bersamaan
@@ -123,6 +145,17 @@ function nextJob() {
 }
 
 function pump() {
+  // Gambar statis dulu
+  const waits = ![...sets.values()].some((set) => set.onScreen) && staticBusy();
+  if (!waits) heldFrom = 0;
+  else {
+    heldFrom ||= performance.now();
+    if (performance.now() - heldFrom < HOLD_MS) {
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(pump, 300);
+      return;
+    }
+  }
   const urgent = [...sets.values()].some((set) => set.sharp?.busy);
   while (active < (urgent ? 1 : lanes)) {
     const job = nextJob();
@@ -148,7 +181,7 @@ function pump() {
   }
 }
 
-function frameSet(base, start = 0) {
+function frameSet(base, start = 0, avif = []) {
   if (sets.has(base)) return sets.get(base);
   const reach = window.innerWidth <= 760 ? 8 : 12; // Frame terbuka di sekitar
   const listeners = new Set();
@@ -174,12 +207,14 @@ function frameSet(base, start = 0) {
     },
   };
   sets.set(base, set);
-  set.ready = fetch(`${base}manifest.json`)
-    .then((r) => r.json())
-    .then((m) => {
+  set.ready = Promise.all([fetch(`${base}manifest.json`).then((r) => r.json()), avifReady])
+    .then(([m, modern]) => {
       const N = m.count;
       set.m = m;
-      const srcOf = (size, i) => base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
+      const srcOf = (size, i) => {
+        const src = base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
+        return modern && avif.includes(size) ? src.replace(/\.\w+$/, '.avif') : src;
+      };
       const changed = (i) => listeners.forEach((fn) => fn(i));
       // Tajam saat berhenti
       set.sharp = sharpFrames(m, (i) => srcOf(restSize(m), i), changed, pump, () => set.frameLeft === 0);
@@ -287,6 +322,9 @@ function frameSet(base, start = 0) {
   return set;
 }
 
+// Set milik scene
+const sceneSet = (el) => frameSet(el.dataset.base, Number(el.dataset.start) || 0, (el.dataset.avif || '').split(',').filter(Boolean));
+
 // Titik ditempatkan
 function placePoints(m, spots) {
   for (const s of Object.values(spots)) {
@@ -375,7 +413,7 @@ async function init(root) {
     }
   }
 
-  const set = await (root.dataset.still ? stillSet(root.dataset.still) : frameSet(root.dataset.base, Number(root.dataset.start) || 0)).ready;
+  const set = await (root.dataset.still ? stillSet(root.dataset.still) : sceneSet(root)).ready;
   const { m } = set;
   const N = m.count;
   const view = set.still ? null : createView();
@@ -1006,6 +1044,6 @@ for (const s of scenes) lazy.observe(s);
 // Frame diunduh sejak awal
 const prefetch = () => {
   if (navigator.connection?.saveData) return [lightDone(), framesDone()];
-  for (const s of scenes) if (s.dataset.base) frameSet(s.dataset.base, Number(s.dataset.start) || 0);
+  for (const s of scenes) if (s.dataset.base) sceneSet(s);
 };
 prefetch();

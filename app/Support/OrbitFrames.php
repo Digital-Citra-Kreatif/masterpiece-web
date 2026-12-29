@@ -54,7 +54,7 @@ final class OrbitFrames
     /**
      * Ukuran dan jumlah frame
      *
-     * @return array{width: int, height: int, count: int, ext: string, sizes?: array<string, int>}
+     * @return array{width: int, height: int, count: int, ext: string, sizes?: array<string, int>, avif?: list<string>}
      */
     public static function info(string $base): array
     {
@@ -66,6 +66,7 @@ final class OrbitFrames
             'count' => (int) ($manifest['count'] ?? 0),
             'ext' => pathinfo((string) ($manifest['pattern'] ?? ''), PATHINFO_EXTENSION) ?: 'jpg',
             ...(isset($manifest['sizes']['hd']) ? ['sizes' => $manifest['sizes']] : []),
+            ...(($manifest['avif'] ?? []) !== [] ? ['avif' => array_values((array) $manifest['avif'])] : []),
         ];
     }
 
