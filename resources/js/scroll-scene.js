@@ -19,30 +19,45 @@ import { release, resume } from './video-hold.js';
 const REST_MS = 120; // Jeda sebelum unduh
 const KEEP = 6; // HD tersimpan
 const FADE_MS = 220; // Pudar ke HD
+const MOVE_MS = 1500; // Batas geser sebentar
+const RANK = { lg: 0, xl: 1, hd: 2 };
 
-function sharpFrames(m, srcOf, changed, idle, allowed) {
+function sharpFrames(m, srcOf, sizes, changed, idle, allowed) {
   const N = m.count;
   const bitmaps = new Map();
+  const ranks = new Map(); // Ukuran tersimpan
   let queue = [];
   let job = null; // Unduhan berjalan
   let timer = 0;
+  let drop = 0;
+  let moving = false;
+
+  const stop = () => {
+    if (!job) return;
+    job.stop.abort();
+    job = null;
+  };
 
   const next = () => {
     if (job || !allowed()) return;
-    const i = queue.shift();
-    if (i === undefined) return;
-    if (bitmaps.has(i)) return next();
+    const item = queue.shift();
+    if (!item) return;
+    const { i, size } = item;
+    if (bitmaps.has(i) && ranks.get(i) >= RANK[size]) return next();
     const mine = { i, stop: new AbortController() };
     job = mine;
-    fetch(srcOf(i), { signal: mine.stop.signal, priority: 'high' })
+    fetch(srcOf(size, i), { signal: mine.stop.signal, priority: 'high' })
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(r.status))))
       .then((b) => createImageBitmap(b))
       .then((bitmap) => {
+        bitmaps.delete(i);
         bitmaps.set(i, bitmap);
+        ranks.set(i, RANK[size]);
         if (bitmaps.size > KEEP) {
           const [old] = bitmaps.keys();
           bitmaps.get(old).close();
           bitmaps.delete(old);
+          ranks.delete(old);
         }
         changed(i);
       })
@@ -56,11 +71,13 @@ function sharpFrames(m, srcOf, changed, idle, allowed) {
   };
 
   return {
-    get busy() { return Boolean(job); },
+    get busy() { return Boolean(job) && !moving; },
     at: (i) => bitmaps.get(i),
     /** Berhenti di frame */
     rest(i) {
       clearTimeout(timer);
+      clearTimeout(drop);
+      moving = false;
       const kept = bitmaps.get(i);
       if (kept) {
         // Segarkan urutan
@@ -68,24 +85,28 @@ function sharpFrames(m, srcOf, changed, idle, allowed) {
         bitmaps.set(i, kept);
       }
       timer = setTimeout(() => {
-        queue = settled ? [i, (i + 1) % N, (i - 1 + N) % N] : [i];
-        if (job && !queue.includes(job.i)) {
-          job.stop.abort();
-          job = null;
-        }
+        const steps = sizes();
+        const full = steps[steps.length - 1];
+        queue = steps.map((size) => ({ i, size }));
+        if (settled) queue.push({ i: (i + 1) % N, size: full }, { i: (i - 1 + N) % N, size: full });
+        if (job && !queue.some((item) => item.i === job.i)) stop();
         next();
+        idle();
       }, REST_MS);
     },
     /** Bergerak lagi */
     move() {
       clearTimeout(timer);
       queue = [];
+      if (!job || settled || moving) return;
       // Jalur untuk gambar gerak
-      if (job && !settled) {
-        job.stop.abort();
-        job = null;
+      moving = true;
+      idle();
+      // Geser sebentar, unduhan lanjut
+      drop = setTimeout(() => {
+        stop();
         idle();
-      }
+      }, MOVE_MS);
     },
     resume: next,
   };
@@ -95,6 +116,12 @@ function sharpFrames(m, srcOf, changed, idle, allowed) {
 const restSize = (m) => {
   if (m.sizes?.hd && window.innerWidth > 760 && coverOf(m) > 1920) return 'hd';
   return m.sizes?.xl && coverOf(m) > 1400 ? 'xl' : 'lg';
+};
+
+// Koneksi lambat bertahap
+const restSteps = (m) => {
+  const size = restSize(m);
+  return size === 'hd' && !settled && lanes <= LANES[0] ? ['xl', 'hd'] : [size];
 };
 
 // Gambar statis sekitar layar
@@ -149,7 +176,8 @@ function pump() {
     }
   }
   const urgent = [...sets.values()].some((set) => set.sharp?.busy);
-  while (active < (urgent ? 1 : lanes)) {
+  // HD diam dulu
+  while (active < (urgent ? 0 : lanes)) {
     const job = nextJob();
     if (!job) break;
     active++;
@@ -207,7 +235,7 @@ function frameSet(base, start = 0) {
       const srcOf = (size, i) => base + m.pattern.replace('{size}', size).replace('{n}', String(i).padStart(3, '0'));
       const changed = (i) => listeners.forEach((fn) => fn(i));
       // Tajam saat berhenti
-      set.sharp = sharpFrames(m, (i) => srcOf(restSize(m), i), changed, pump, () => set.frameLeft === 0);
+      set.sharp = sharpFrames(m, srcOf, () => restSteps(m), changed, pump, () => set.frameLeft === 0);
       let center = ((Math.round(start) % N) + N) % N;
       const distance = (i) => Math.min(Math.abs(i - center), N - Math.abs(i - center));
       const near = (i) => distance(i) <= reach;
